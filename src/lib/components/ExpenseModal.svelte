@@ -46,6 +46,7 @@
 	let currency = $state<CurrencyCode>('INR');
 	let expenseDate = $state(todayIsoDate());
 	let categoryName = $state('');
+	let subcategoryName = $state('');
 	let contributorName = $state('');
 	let paymentMethod = $state<PaymentMethod>('debit_card');
 	let status = $state<ExpenseStatus>('cleared');
@@ -69,6 +70,7 @@
 	const availableVisibilities = $derived<ExpenseVisibility[]>(
 		workspace.isAdmin ? [...EXPENSE_VISIBILITIES] : ['family', 'guest_summary', 'personal']
 	);
+	const availableSubcategories = $derived(workspace.getSubcategoriesForCategory(categoryName));
 	const returnPreview = $derived(
 		entryType === 'investment' && Number(amount) > 0
 			? calculateInvestmentReturn({
@@ -92,6 +94,7 @@
 				currency = exp.currency;
 				expenseDate = exp.expense_date;
 				categoryName = exp.category_name;
+				subcategoryName = exp.subcategory_name ?? '';
 				contributorName = exp.contributor_name || workspace.familyMembers[0]?.display_name || workspace.profile?.display_name || 'Self';
 				paymentMethod = exp.payment_method === 'card' ? 'credit_card' : exp.payment_method;
 				status = exp.status;
@@ -114,6 +117,7 @@
 				currency = workspace.currency;
 				expenseDate = todayIsoDate();
 				categoryName = workspace.categories[0]?.name ?? 'Groceries';
+				subcategoryName = '';
 				contributorName = workspace.profile?.display_name || workspace.familyMembers[0]?.display_name || 'Self';
 				paymentMethod = 'upi';
 				status = 'cleared';
@@ -158,6 +162,9 @@
 		const matchedCategory = workspace.categories.find(
 			(c) => c.name.toLowerCase() === categoryName.toLowerCase()
 		);
+		const matchedSubcategory = subcategoryName
+			? availableSubcategories.find((s) => s.name.toLowerCase() === subcategoryName.toLowerCase())
+			: null;
 		const matchedMember = workspace.familyMembers.find(
 			(m) => m.display_name.toLowerCase() === contributorName.toLowerCase()
 		);
@@ -170,6 +177,8 @@
 			expense_date: expenseDate,
 			category_id: matchedCategory?.id ?? null,
 			category_name: categoryName,
+			subcategory_id: matchedSubcategory?.id ?? null,
+			subcategory_name: subcategoryName.trim() || null,
 			payment_method: paymentMethod,
 			status,
 			contributor_id: matchedMember?.id ?? null,
@@ -348,7 +357,16 @@
 						<label for="exp-category" class="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
 							Category <span class="text-red-500">*</span>
 						</label>
-						<select id="exp-category" class="input-field" bind:value={categoryName}>
+						<select
+							id="exp-category"
+							class="input-field"
+							bind:value={categoryName}
+							onchange={() => {
+								if (!workspace.getSubcategoriesForCategory(categoryName).some((s) => s.name === subcategoryName)) {
+									subcategoryName = '';
+								}
+							}}
+						>
 							{#each workspace.categories as cat (cat.id)}
 								<option value={cat.name}>{cat.name}</option>
 							{/each}
@@ -357,6 +375,33 @@
 							{/if}
 						</select>
 					</div>
+				</div>
+
+				<!-- Subcategory (optional hierarchical label) -->
+				<div>
+					<label for="exp-subcategory" class="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
+						Subcategory <span class="text-[var(--fg-subtle)]">(optional)</span>
+					</label>
+					{#if availableSubcategories.length > 0}
+						<select id="exp-subcategory" class="input-field" bind:value={subcategoryName}>
+							<option value="">None</option>
+							{#each availableSubcategories as sub (sub.id)}
+								<option value={sub.name}>{sub.name}</option>
+							{/each}
+							{#if subcategoryName && !availableSubcategories.some((s) => s.name === subcategoryName)}
+								<option value={subcategoryName}>{subcategoryName}</option>
+							{/if}
+						</select>
+					{:else}
+						<input
+							id="exp-subcategory"
+							type="text"
+							class="input-field"
+							placeholder="No subcategories yet — optional label (or add in Settings)"
+							bind:value={subcategoryName}
+							maxlength="40"
+						/>
+					{/if}
 				</div>
 
 				<!-- Payment Method + Merchant -->

@@ -58,6 +58,7 @@ export function filterExpenses(expenses: Expense[], filters: ExpenseFilters): Ex
 	const filtered = expenses.filter((item) => {
 		if (item.deleted_at) return false;
 		if (filters.category !== 'all' && item.category_name !== filters.category) return false;
+		if (filters.subcategory && filters.subcategory !== 'all' && (item.subcategory_name ?? '') !== filters.subcategory) return false;
 		if (filters.contributor !== 'all' && item.contributor_name !== filters.contributor) return false;
 		if (filters.paymentMethod !== 'all' && item.payment_method !== filters.paymentMethod) return false;
 		if (filters.status !== 'all' && item.status !== filters.status) return false;
@@ -71,6 +72,7 @@ export function filterExpenses(expenses: Expense[], filters: ExpenseFilters): Ex
 				item.title,
 				item.merchant,
 				item.category_name,
+				item.subcategory_name ?? '',
 				item.contributor_name,
 				item.notes,
 				item.tags.join(' ')

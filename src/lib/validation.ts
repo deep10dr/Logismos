@@ -47,6 +47,12 @@ export const expenseInputSchema = z.object({
 		.trim()
 		.min(1, 'Category is required')
 		.max(40, 'Category must be 40 characters or fewer'),
+	subcategory_id: z.string().nullable().optional().default(null),
+	subcategory_name: z
+		.union([z.string().trim().max(40, 'Subcategory must be 40 characters or fewer'), z.null()])
+		.transform((val) => (!val ? null : val))
+		.optional()
+		.default(null),
 	payment_method: z.enum(PAYMENT_METHODS).default('debit_card'),
 	status: z.enum(EXPENSE_STATUSES).default('cleared'),
 	contributor_id: z.string().nullable().optional().default(null),
@@ -83,6 +89,11 @@ export const expenseInputSchema = z.object({
 		.max(10, 'Maximum 10 tags allowed')
 		.default([]),
 	idempotency_key: z.string().uuid().optional()
+});
+
+export const subcategoryInputSchema = z.object({
+	category_id: z.string().min(1, 'Parent category is required'),
+	name: z.string().trim().min(1, 'Subcategory name is required').max(40, 'Max 40 characters')
 });
 
 export const categoryInputSchema = z.object({
@@ -179,6 +190,8 @@ export const backupSnapshotSchema = z.object({
 			user_id: z.string().min(1),
 			category_id: z.string().nullable().optional().default(null),
 			category_name: z.string().min(1).max(40),
+			subcategory_id: z.string().nullable().optional().default(null),
+			subcategory_name: z.string().max(40).nullable().optional().default(null),
 			title: z.string().min(1).max(120),
 			merchant: z.string().max(80).default(''),
 			amount: z.number().positive().max(99_999_999.99),
@@ -214,6 +227,7 @@ export const backupSnapshotSchema = z.object({
 
 export type ExpenseInput = z.infer<typeof expenseInputSchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
+export type SubcategoryInput = z.infer<typeof subcategoryInputSchema>;
 export type FamilyMemberInput = z.infer<typeof familyMemberInputSchema>;
 export type MonthlyIncomeInput = z.infer<typeof monthlyIncomeSchema>;
 export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;

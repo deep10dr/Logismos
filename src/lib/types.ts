@@ -67,11 +67,21 @@ export interface Category {
 	created_at: string;
 }
 
+export interface Subcategory {
+	id: string;
+	user_id: string;
+	category_id: string;
+	name: string;
+	created_at: string;
+}
+
 export interface Expense {
 	id: string;
 	user_id: string;
 	category_id: string | null;
 	category_name: string;
+	subcategory_id: string | null;
+	subcategory_name: string | null;
 	title: string;
 	merchant: string;
 	amount: number;
@@ -133,6 +143,7 @@ export interface BackupSnapshot {
 	profile: UserProfile | null;
 	family_members: FamilyMember[];
 	categories: Category[];
+	subcategories?: Subcategory[];
 	expenses: Expense[];
 	audit_log: AuditLogEntry[];
 }
@@ -152,6 +163,7 @@ export interface MonthlyIncome {
 export interface ExpenseFilters {
 	search: string;
 	category: string; // 'all' or category_name
+	subcategory?: string; // 'all' or subcategory_name
 	contributor: string; // 'all' or contributor_name
 	paymentMethod: string; // 'all' or PaymentMethod
 	status: string; // 'all' or ExpenseStatus

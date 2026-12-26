@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { dev } from '$app/env';
 	import { workspace } from '$lib/stores/workspace.svelte';
-	import { CURRENCY_CODES, THEME_PREFERENCES, categoryInputSchema, profileUpdateSchema } from '$lib/validation';
+	import { CURRENCY_CODES, THEME_PREFERENCES, categoryInputSchema, profileUpdateSchema, subcategoryInputSchema } from '$lib/validation';
 	import { CURRENCY_META, formatCurrency } from '$lib/utils/format';
 	import type { Category, CurrencyCode, ThemePreference } from '$lib/types';
 	import {
@@ -32,6 +32,21 @@
 	let catIcon = $state('tag');
 	let catLimit = $state('');
 	let catError = $state<string | null>(null);
+	let subDrafts = $state<Record<string, string>>({});
+
+	async function handleAddSubcategory(categoryId: string) {
+		const raw = (subDrafts[categoryId] ?? '').trim();
+		const parsed = subcategoryInputSchema.safeParse({ category_id: categoryId, name: raw });
+		if (!parsed.success) {
+			catError = parsed.error.issues[0]?.message ?? 'Invalid subcategory name';
+			return;
+		}
+		catError = null;
+		const ok = await workspace.addSubcategory(parsed.data);
+		if (ok) {
+			subDrafts = { ...subDrafts, [categoryId]: '' };
+		}
+	}
 
 	const colorPalette = ['#00b386', '#5367ff', '#e5a93c', '#04a3b5', '#eb5b3c', '#7c6cf0', '#2bbf9b', '#8892a6'];
 
@@ -286,41 +301,86 @@
 				<p class="mb-4 text-xs text-[var(--danger)]">{catError}</p>
 			{/if}
 
-			<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{#each workspace.categories as cat (cat.id)}
+					{@const subs = workspace.getSubcategoriesForCategory(cat.id)}
 					<div
-						class="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition {editingCatId === cat.id
+						class="space-y-2.5 rounded-xl border px-3.5 py-3 transition {editingCatId === cat.id
 							? 'border-[var(--accent)] bg-[var(--accent-soft)]'
 							: 'border-[var(--border)] bg-[var(--bg-subtle)]/50'}"
 					>
-						<div class="flex min-w-0 items-center gap-2.5">
-							<span class="h-3 w-3 shrink-0 rounded-full" style="background-color: {cat.color};"></span>
-							<div class="min-w-0">
-								<p class="truncate text-xs font-semibold text-[var(--fg)]">{cat.name}</p>
-								<p class="text-[11px] text-[var(--fg-subtle)] tabular-nums">
-									{cat.monthly_limit ? `Cap: ${formatCurrency(cat.monthly_limit, workspace.currency)}` : 'No monthly cap'}
-								</p>
+						<div class="flex items-center justify-between gap-2">
+							<div class="flex min-w-0 items-center gap-2.5">
+								<span class="h-3 w-3 shrink-0 rounded-full" style="background-color: {cat.color};"></span>
+								<div class="min-w-0">
+									<p class="truncate text-xs font-semibold text-[var(--fg)]">{cat.name}</p>
+									<p class="text-[11px] text-[var(--fg-subtle)] tabular-nums">
+										{cat.monthly_limit ? `Cap: ${formatCurrency(cat.monthly_limit, workspace.currency)}` : 'No monthly cap'}
+									</p>
+								</div>
+							</div>
+							<div class="flex shrink-0 items-center gap-1">
+								<button
+									type="button"
+									aria-label="Edit {cat.name}"
+									title="Rename or update limit"
+									class="rounded-md p-1.5 text-[var(--fg-subtle)] transition hover:bg-[var(--info-soft)] hover:text-[var(--info)]"
+									onclick={() => startEditCategory(cat)}
+								>
+									<Pencil class="h-3.5 w-3.5" />
+								</button>
+								<button
+									type="button"
+									aria-label="Delete {cat.name}"
+									title="Remove category"
+									class="rounded-md p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+									onclick={() => void workspace.removeCategory(cat.id)}
+								>
+									<Trash2 class="h-3.5 w-3.5" />
+								</button>
 							</div>
 						</div>
-						<div class="flex shrink-0 items-center gap-1">
-							<button
-								type="button"
-								aria-label="Edit {cat.name}"
-								title="Rename or update limit"
-								class="rounded-md p-1.5 text-[var(--fg-subtle)] transition hover:bg-[var(--info-soft)] hover:text-[var(--info)]"
-								onclick={() => startEditCategory(cat)}
+
+						<!-- Subcategories chips & inline add -->
+						<div class="border-t border-[var(--border)]/70 pt-2">
+							{#if subs.length > 0}
+								<div class="mb-2 flex flex-wrap gap-1">
+									{#each subs as sub (sub.id)}
+										<span class="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--fg-muted)]">
+											{sub.name}
+											<button
+												type="button"
+												aria-label="Remove subcategory {sub.name}"
+												class="text-[var(--fg-subtle)] hover:text-[var(--danger)]"
+												onclick={() => void workspace.removeSubcategory(sub.id)}
+											>
+												<X class="h-2.5 w-2.5" />
+											</button>
+										</span>
+									{/each}
+								</div>
+							{/if}
+							<form
+								class="flex items-center gap-1.5"
+								onsubmit={(e) => {
+									e.preventDefault();
+									void handleAddSubcategory(cat.id);
+								}}
 							>
-								<Pencil class="h-3.5 w-3.5" />
-							</button>
-							<button
-								type="button"
-								aria-label="Delete {cat.name}"
-								title="Remove category"
-								class="rounded-md p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-								onclick={() => void workspace.removeCategory(cat.id)}
-							>
-								<Trash2 class="h-3.5 w-3.5" />
-							</button>
+								<input
+									type="text"
+									class="input-field flex-1 py-1 text-[11px]"
+									placeholder="+ Subcategory"
+									maxlength="40"
+									value={subDrafts[cat.id] ?? ''}
+									oninput={(e) => {
+										subDrafts = { ...subDrafts, [cat.id]: (e.currentTarget as HTMLInputElement).value };
+									}}
+								/>
+								<button type="submit" class="btn-secondary px-2 py-1 text-[11px]" aria-label="Add subcategory to {cat.name}">
+									<Plus class="h-3 w-3" />
+								</button>
+							</form>
 						</div>
 					</div>
 				{/each}
