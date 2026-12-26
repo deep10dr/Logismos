@@ -25,6 +25,7 @@
 	let filters = $state<ExpenseFilters>({
 		search: '',
 		category: 'all',
+		subcategory: 'all',
 		contributor: 'all',
 		paymentMethod: 'all',
 		status: 'all',
@@ -41,10 +42,20 @@
 	const contributorOptions = $derived(
 		Array.from(new Set(workspace.activeExpenses.map((e) => e.contributor_name))).sort()
 	);
+	const subcategoryOptions = $derived(
+		Array.from(
+			new Set(
+				workspace.activeExpenses
+					.filter((e) => (filters.category === 'all' || e.category_name === filters.category) && e.subcategory_name)
+					.map((e) => e.subcategory_name!)
+			)
+		).sort()
+	);
 	const hasActiveFilters = $derived(
 		Boolean(
 			filters.search ||
 				filters.category !== 'all' ||
+				(filters.subcategory && filters.subcategory !== 'all') ||
 				filters.contributor !== 'all' ||
 				filters.paymentMethod !== 'all' ||
 				filters.status !== 'all' ||
@@ -58,6 +69,7 @@
 		filters = {
 			search: '',
 			category: 'all',
+			subcategory: 'all',
 			contributor: 'all',
 			paymentMethod: 'all',
 			status: 'all',
@@ -159,10 +171,19 @@
 			<div class="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-2 lg:grid-cols-5">
 				<div>
 					<label for="f-cat" class="mb-1 block text-xs text-[var(--fg-subtle)]">Category</label>
-					<select id="f-cat" class="input-field" bind:value={filters.category}>
+					<select id="f-cat" class="input-field" bind:value={filters.category} onchange={() => (filters.subcategory = 'all')}>
 						<option value="all">All categories</option>
 						{#each workspace.categories as cat (cat.id)}
 							<option value={cat.name}>{cat.name}</option>
+						{/each}
+					</select>
+				</div>
+				<div>
+					<label for="f-subcat" class="mb-1 block text-xs text-[var(--fg-subtle)]">Subcategory</label>
+					<select id="f-subcat" class="input-field" bind:value={filters.subcategory}>
+						<option value="all">All subcategories</option>
+						{#each subcategoryOptions as sub}
+							<option value={sub}>{sub}</option>
 						{/each}
 					</select>
 				</div>
@@ -254,7 +275,12 @@
 										</div>
 									</div>
 								</td>
-								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] sm:table-cell">{exp.category_name}</td>
+								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] sm:table-cell">
+									<p>{exp.category_name}</p>
+									{#if exp.subcategory_name}
+										<p class="mt-0.5 text-[11px] text-[var(--fg-subtle)]">› {exp.subcategory_name}</p>
+									{/if}
+								</td>
 								<td class="px-4 py-3.5">
 									<span class="inline-flex items-center gap-2 text-xs font-medium text-[var(--fg)]">
 										<span

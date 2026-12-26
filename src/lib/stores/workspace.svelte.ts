@@ -17,6 +17,7 @@ import type {
 	FamilyMember,
 	MonthlyIncome,
 	QueuedMutation,
+	Subcategory,
 	SyncState,
 	ThemePreference,
 	UserProfile,
@@ -29,7 +30,8 @@ import {
 	type ExpenseInput,
 	type FamilyMemberInput,
 	type MonthlyIncomeInput,
-	type ProfileUpdateInput
+	type ProfileUpdateInput,
+	type SubcategoryInput
 } from '$lib/validation';
 import { downloadTextFile, withRetry } from '$lib/utils/resilience';
 import { canonicalizeBackupPayload, expensesToSafeCsv, generateUuid, sha256Hex } from '$lib/utils/security';
@@ -66,6 +68,7 @@ class WorkspaceStore {
 	profile = $state<UserProfile | null>(null);
 	familyMembers = $state<FamilyMember[]>([]);
 	categories = $state<Category[]>([]);
+	subcategories = $state<Subcategory[]>([]);
 	expenses = $state<Expense[]>([]);
 	monthlyIncomes = $state<MonthlyIncome[]>([]);
 	auditLog = $state<AuditLogEntry[]>([]);
@@ -189,6 +192,7 @@ class WorkspaceStore {
 			this.profile = null;
 			this.familyMembers = [];
 			this.categories = [];
+			this.subcategories = [];
 			this.expenses = [];
 			this.auditLog = [];
 		}
@@ -251,6 +255,17 @@ class WorkspaceStore {
 
 	getIncomeForPeriod(period = this.currentPeriod): MonthlyIncome | null {
 		return this.monthlyIncomes.find((row) => row.period === period) ?? null;
+	}
+
+	getSubcategoriesForCategory(categoryIdOrName: string | null | undefined): Subcategory[] {
+		if (!categoryIdOrName) return [];
+		const target = this.categories.find(
+			(c) => c.id === categoryIdOrName || c.name.toLowerCase() === categoryIdOrName.toLowerCase()
+		);
+		if (!target) return [];
+		return this.subcategories
+			.filter((s) => s.category_id === target.id)
+			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	private applyTheme(pref: ThemePreference) {
@@ -363,6 +378,7 @@ class WorkspaceStore {
 			this.profile = null;
 			this.familyMembers = [];
 			this.categories = [];
+			this.subcategories = [];
 			this.expenses = [];
 			this.monthlyIncomes = [];
 			this.auditLog = [];
@@ -380,11 +396,12 @@ class WorkspaceStore {
 		this.syncState = 'syncing';
 
 		try {
-			const [profileRes, familyRes, catRes, expRes, incomeRes, auditRes] = await withRetry(async () =>
+			const [profileRes, familyRes, catRes, subRes, expRes, incomeRes, auditRes] = await withRetry(async () =>
 				Promise.all([
 					supabase.from('user_profiles').select('*').eq('id', userId).maybeSingle(),
 					supabase.from('family_members').select('*').order('created_at', { ascending: true }),
 					supabase.from('categories').select('*').order('name'),
+					supabase.from('subcategories').select('*').order('name'),
 					supabase
 						.from('expenses')
 						.select('*')
@@ -447,6 +464,8 @@ class WorkspaceStore {
 				}
 			}
 			this.categories = Array.from(catMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+			const visibleCatIds = new Set(this.categories.map((c) => c.id));
+			this.subcategories = ((subRes.data ?? []) as Subcategory[]).filter((s) => visibleCatIds.has(s.category_id));
 
 			this.monthlyIncomes =
 				detectedRole === 'guest'
@@ -466,6 +485,8 @@ class WorkspaceStore {
 			this.expenses = (expRes.data ?? []).map((e) => ({
 				...e,
 				amount: Number(e.amount),
+				subcategory_id: e.subcategory_id ?? null,
+				subcategory_name: e.subcategory_name ?? null,
 				contributor_id: e.contributor_id ?? null,
 				contributor_name: e.contributor_name ?? 'Self',
 				is_recurring: Boolean(e.is_recurring),
@@ -817,6 +838,13 @@ class WorkspaceStore {
 		const category = this.categories.find(
 			(c) => c.id === input.category_id || c.name.toLowerCase() === input.category_name.toLowerCase()
 		);
+		const subcategory = input.subcategory_name
+			? this.subcategories.find(
+					(s) =>
+						s.category_id === (category?.id ?? input.category_id) &&
+						(s.id === input.subcategory_id || s.name.toLowerCase() === input.subcategory_name!.toLowerCase())
+				)
+			: null;
 		const member = this.familyMembers.find(
 			(m) => m.id === input.contributor_id || m.display_name.toLowerCase() === input.contributor_name.toLowerCase()
 		);
@@ -830,6 +858,8 @@ class WorkspaceStore {
 			user_id: ownerUserId,
 			category_id: category?.id ?? input.category_id ?? null,
 			category_name: category?.name ?? input.category_name,
+			subcategory_id: subcategory?.id ?? input.subcategory_id ?? null,
+			subcategory_name: subcategory?.name ?? input.subcategory_name ?? null,
 			title: input.title,
 			merchant: input.merchant,
 			amount: input.amount,
@@ -890,6 +920,8 @@ class WorkspaceStore {
 							user_id: ownerUserId,
 							category_id: newExpense.category_id,
 							category_name: newExpense.category_name,
+							subcategory_id: newExpense.subcategory_id,
+							subcategory_name: newExpense.subcategory_name,
 							title: newExpense.title,
 							merchant: newExpense.merchant,
 							amount: newExpense.amount,
@@ -969,6 +1001,13 @@ class WorkspaceStore {
 		const category = this.categories.find(
 			(c) => c.id === input.category_id || c.name.toLowerCase() === input.category_name.toLowerCase()
 		);
+		const subcategory = input.subcategory_name
+			? this.subcategories.find(
+					(s) =>
+						s.category_id === (category?.id ?? input.category_id) &&
+						(s.id === input.subcategory_id || s.name.toLowerCase() === input.subcategory_name!.toLowerCase())
+				)
+			: null;
 		const member = this.familyMembers.find(
 			(m) => m.id === input.contributor_id || m.display_name.toLowerCase() === input.contributor_name.toLowerCase()
 		);
@@ -978,6 +1017,8 @@ class WorkspaceStore {
 			...current,
 			category_id: category?.id ?? input.category_id ?? null,
 			category_name: category?.name ?? input.category_name,
+			subcategory_id: subcategory?.id ?? input.subcategory_id ?? null,
+			subcategory_name: subcategory?.name ?? input.subcategory_name ?? null,
 			title: input.title,
 			merchant: input.merchant,
 			amount: input.amount,
@@ -1026,6 +1067,8 @@ class WorkspaceStore {
 			const fields = {
 				category_id: updated.category_id,
 				category_name: updated.category_name,
+				subcategory_id: updated.subcategory_id,
+				subcategory_name: updated.subcategory_name,
 				title: updated.title,
 				merchant: updated.merchant,
 				amount: updated.amount,
@@ -1322,6 +1365,50 @@ class WorkspaceStore {
 		toastStore.info('Category removed');
 	}
 
+	async addSubcategory(input: SubcategoryInput): Promise<boolean> {
+		if (!this.canManageCategories) {
+			toastStore.error('Unauthorized', 'Only Admins can add subcategories.');
+			return false;
+		}
+		const clash = this.subcategories.some(
+			(s) => s.category_id === input.category_id && s.name.toLowerCase() === input.name.toLowerCase()
+		);
+		if (clash) {
+			toastStore.error('Subcategory exists', `"${input.name}" is already in this category.`);
+			return false;
+		}
+		const sub: Subcategory = {
+			id: generateUuid(),
+			user_id: this.profile?.id ?? DEMO_USER_ID,
+			category_id: input.category_id,
+			name: input.name,
+			created_at: new Date().toISOString()
+		};
+		this.subcategories = [...this.subcategories, sub].sort((a, b) => a.name.localeCompare(b.name));
+
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			const { error } = await supabase!.from('subcategories').insert(sub);
+			if (error) {
+				this.subcategories = this.subcategories.filter((s) => s.id !== sub.id);
+				toastStore.error('Failed to add subcategory', error.message);
+				return false;
+			}
+		}
+		toastStore.success('Subcategory added', `${sub.name} ready.`);
+		return true;
+	}
+
+	async removeSubcategory(id: string) {
+		if (!this.canManageCategories) return;
+		this.subcategories = this.subcategories.filter((s) => s.id !== id);
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			await supabase?.from('subcategories').delete().eq('id', id);
+		}
+		toastStore.info('Subcategory removed');
+	}
+
 	async updateOwnProfile(displayName: string, theme: ThemePreference): Promise<boolean> {
 		if (!this.profile) return false;
 		const trimmed = displayName.trim();
@@ -1544,6 +1631,8 @@ class WorkspaceStore {
 				existingExpenseMap.set(item.id, {
 					...item,
 					category_id: item.category_id ?? null,
+					subcategory_id: item.subcategory_id ?? null,
+					subcategory_name: item.subcategory_name ?? null,
 					contributor_id: item.contributor_id ?? null,
 					contributor_name: item.contributor_name ?? 'Self',
 					is_recurring: item.is_recurring ?? false,

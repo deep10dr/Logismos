@@ -74,7 +74,7 @@ export function createSeedExpenses(userId = DEMO_USER_ID): Expense[] {
 	const now = new Date().toISOString();
 
 	const rawItems: Array<
-		Omit<Expense, 'last_paid_period' | 'paid_by_name' | 'paid_at' | 'entry_type' | 'interest_rate' | 'tenure_months' | 'compounding' | 'expected_return'> & {
+		Omit<Expense, 'last_paid_period' | 'paid_by_name' | 'paid_at' | 'entry_type' | 'interest_rate' | 'tenure_months' | 'compounding' | 'expected_return' | 'subcategory_id' | 'subcategory_name'> & {
 			last_paid_period?: string | null;
 			paid_by_name?: string | null;
 			paid_at?: string | null;
@@ -83,6 +83,8 @@ export function createSeedExpenses(userId = DEMO_USER_ID): Expense[] {
 			tenure_months?: number | null;
 			compounding?: Expense['compounding'];
 			expected_return?: number | null;
+			subcategory_id?: string | null;
+			subcategory_name?: string | null;
 		}
 	> = [
 		// Current Month (rich household mix: recurring, contributors, credit/debit/cash/UPI, visibility roles)
@@ -122,7 +124,9 @@ export function createSeedExpenses(userId = DEMO_USER_ID): Expense[] {
 		interest_rate: item.interest_rate ?? null,
 		tenure_months: item.tenure_months ?? null,
 		compounding: item.compounding ?? null,
-		expected_return: item.expected_return ?? null
+		expected_return: item.expected_return ?? null,
+		subcategory_id: item.subcategory_id ?? null,
+		subcategory_name: item.subcategory_name ?? null
 	}));
 }
 
