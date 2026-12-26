@@ -15,17 +15,20 @@ import type {
 	Category,
 	Expense,
 	FamilyMember,
+	MonthlyIncome,
 	QueuedMutation,
 	SyncState,
 	ThemePreference,
 	UserProfile,
-	UserRole
+	UserRole,
+	WorkspaceScope
 } from '$lib/types';
 import {
 	backupSnapshotSchema,
 	type CategoryInput,
 	type ExpenseInput,
 	type FamilyMemberInput,
+	type MonthlyIncomeInput,
 	type ProfileUpdateInput
 } from '$lib/validation';
 import { downloadTextFile, withRetry } from '$lib/utils/resilience';
@@ -37,6 +40,7 @@ const QUEUE_STORAGE_KEY = 'logismos_offline_queue_v2';
 const DEMO_AUTH_KEY = 'logismos_demo_authenticated';
 const DEMO_ROLE_KEY = 'logismos_demo_role';
 const THEME_KEY = 'logismos_theme_v2';
+const SCOPE_KEY = 'logismos_scope_v1';
 
 interface PersistedVault {
 	schema_version: number;
@@ -63,6 +67,7 @@ class WorkspaceStore {
 	familyMembers = $state<FamilyMember[]>([]);
 	categories = $state<Category[]>([]);
 	expenses = $state<Expense[]>([]);
+	monthlyIncomes = $state<MonthlyIncome[]>([]);
 	auditLog = $state<AuditLogEntry[]>([]);
 	offlineQueue = $state<QueuedMutation[]>([]);
 
@@ -71,6 +76,7 @@ class WorkspaceStore {
 	editingExpense = $state<Expense | null>(null);
 	detailExpense = $state<Expense | null>(null);
 	theme = $state<ThemePreference>('dark');
+	scope = $state<WorkspaceScope>('family');
 
 	private onlineListenerAttached = false;
 
@@ -86,14 +92,27 @@ class WorkspaceStore {
 	canManageFamily = $derived(this.role === 'admin');
 	canViewFamily = $derived(this.role === 'admin' || this.role === 'member');
 	canViewCustomTools = $derived(this.role === 'admin' || this.role === 'member');
+	canUsePersonal = $derived(this.role === 'admin' || this.role === 'member');
 	canManageCategories = $derived(this.role === 'admin');
 	canViewRecovery = $derived(this.role === 'admin');
 	canViewSettings = $derived(this.role === 'admin');
 
-	// Strict authorized table view for the signed-in role
+	householdOwnerId = $derived.by(() => {
+		if (this.role === 'admin') return this.profile?.id ?? DEMO_USER_ID;
+		return this.familyMembers[0]?.owner_user_id ?? this.profile?.id ?? DEMO_USER_ID;
+	});
+
+	effectiveScope = $derived<WorkspaceScope>(this.canUsePersonal ? this.scope : 'family');
+
+	// Strict authorized table view for the signed-in role AND active Family/Personal switch
 	activeExpenses = $derived(
 		this.expenses.filter((e) => {
 			if (e.deleted_at) return false;
+			if (this.effectiveScope === 'personal') {
+				return e.visibility === 'personal' && e.user_id === this.profile?.id;
+			}
+			// Family mode never leaks personal items
+			if (e.visibility === 'personal') return false;
 			if (this.role === 'admin') return true;
 			if (this.role === 'member') return e.visibility === 'family' || e.visibility === 'guest_summary';
 			return e.visibility === 'guest_summary';
@@ -131,6 +150,8 @@ class WorkspaceStore {
 
 		configureBrowserSupabase(supabaseConfig?.url, supabaseConfig?.anonKey);
 		this.loadTheme();
+		const savedScope = localStorage.getItem(SCOPE_KEY) as WorkspaceScope | null;
+		this.scope = savedScope === 'personal' ? 'personal' : 'family';
 		this.attachNetworkListeners();
 		this.loadQueue();
 
@@ -215,6 +236,21 @@ class WorkspaceStore {
 				void supabase?.from('user_profiles').update({ theme: next }).eq('id', this.profile.id);
 			}
 		}
+	}
+
+	setScope(next: WorkspaceScope) {
+		if (!this.canUsePersonal) {
+			this.scope = 'family';
+			return;
+		}
+		this.scope = next;
+		if (browser) {
+			localStorage.setItem(SCOPE_KEY, next);
+		}
+	}
+
+	getIncomeForPeriod(period = this.currentPeriod): MonthlyIncome | null {
+		return this.monthlyIncomes.find((row) => row.period === period) ?? null;
 	}
 
 	private applyTheme(pref: ThemePreference) {
@@ -321,11 +357,14 @@ class WorkspaceStore {
 			}
 		}
 		this.isAuthenticated = false;
+		this.scope = 'family';
+		if (browser) localStorage.removeItem(SCOPE_KEY);
 		if (this.mode === 'supabase') {
 			this.profile = null;
 			this.familyMembers = [];
 			this.categories = [];
 			this.expenses = [];
+			this.monthlyIncomes = [];
 			this.auditLog = [];
 			this.offlineQueue = [];
 		}
@@ -341,16 +380,17 @@ class WorkspaceStore {
 		this.syncState = 'syncing';
 
 		try {
-			const [profileRes, familyRes, catRes, expRes, auditRes] = await withRetry(async () =>
+			const [profileRes, familyRes, catRes, expRes, incomeRes, auditRes] = await withRetry(async () =>
 				Promise.all([
 					supabase.from('user_profiles').select('*').eq('id', userId).maybeSingle(),
 					supabase.from('family_members').select('*').order('created_at', { ascending: true }),
-					supabase.from('categories').select('*').eq('user_id', userId).order('name'),
+					supabase.from('categories').select('*').order('name'),
 					supabase
 						.from('expenses')
 						.select('*')
 						.order('expense_date', { ascending: false })
 						.order('created_at', { ascending: false }),
+					supabase.from('monthly_incomes').select('*').order('period', { ascending: false }),
 					supabase
 						.from('expense_audit_log')
 						.select('*')
@@ -370,6 +410,10 @@ class WorkspaceStore {
 				memberEntry && memberEntry.owner_user_id !== userId
 					? memberEntry.role
 					: ((profileRes.data?.role as UserRole) ?? 'guest');
+			const ownerId =
+				detectedRole === 'admin'
+					? userId
+					: (memberEntry?.owner_user_id ?? this.familyMembers[0]?.owner_user_id ?? userId);
 
 			if (profileRes.data) {
 				this.profile = {
@@ -388,10 +432,36 @@ class WorkspaceStore {
 				this.profile.id = userId;
 			}
 
-			this.categories = (catRes.data ?? []).map((c) => ({
+			// Prefer household owner's shared categories first (avoiding duplicate seed names for members/guests)
+			const rawCats = (catRes.data ?? []).map((c) => ({
 				...c,
 				monthly_limit: c.monthly_limit !== null ? Number(c.monthly_limit) : null
-			}));
+			})) as Category[];
+			const catMap = new Map<string, Category>();
+			for (const c of rawCats.filter((item) => item.user_id === ownerId)) {
+				catMap.set(c.name.trim().toLowerCase(), c);
+			}
+			for (const c of rawCats.filter((item) => item.user_id !== ownerId)) {
+				if (!catMap.has(c.name.trim().toLowerCase())) {
+					catMap.set(c.name.trim().toLowerCase(), c);
+				}
+			}
+			this.categories = Array.from(catMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+
+			this.monthlyIncomes =
+				detectedRole === 'guest'
+					? []
+					: ((incomeRes.data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+							id: String(row.id),
+							user_id: String(row.user_id),
+							period: String(row.period),
+							salary_amount: Number(row.salary_amount ?? 0),
+							other_income: Number(row.other_income ?? 0),
+							currency: (row.currency as MonthlyIncome['currency']) ?? 'INR',
+							notes: String(row.notes ?? ''),
+							created_at: String(row.created_at),
+							updated_at: String(row.updated_at)
+						}));
 
 			this.expenses = (expRes.data ?? []).map((e) => ({
 				...e,
@@ -405,6 +475,11 @@ class WorkspaceStore {
 				paid_by_name: e.paid_by_name ?? null,
 				paid_at: e.paid_at ?? null,
 				visibility: e.visibility ?? 'family',
+				entry_type: (e.entry_type as Expense['entry_type']) ?? 'expense',
+				interest_rate: e.interest_rate !== null && e.interest_rate !== undefined ? Number(e.interest_rate) : null,
+				tenure_months: e.tenure_months !== null && e.tenure_months !== undefined ? Number(e.tenure_months) : null,
+				compounding: (e.compounding as Expense['compounding']) ?? null,
+				expected_return: e.expected_return !== null && e.expected_return !== undefined ? Number(e.expected_return) : null,
 				tags: Array.isArray(e.tags) ? e.tags : []
 			}));
 
@@ -746,12 +821,13 @@ class WorkspaceStore {
 			(m) => m.id === input.contributor_id || m.display_name.toLowerCase() === input.contributor_name.toLowerCase()
 		);
 
-		// Members cannot create admin_only entries
+		// Members cannot create admin_only entries; personal expenses belong strictly to self
 		const safeVisibility = !this.isAdmin && input.visibility === 'admin_only' ? 'family' : input.visibility;
+		const ownerUserId = safeVisibility === 'personal' ? userId : this.householdOwnerId;
 
 		const newExpense: Expense = {
 			id: generateUuid(),
-			user_id: userId,
+			user_id: ownerUserId,
 			category_id: category?.id ?? input.category_id ?? null,
 			category_name: category?.name ?? input.category_name,
 			title: input.title,
@@ -770,6 +846,11 @@ class WorkspaceStore {
 			paid_by_name: input.is_recurring && input.status === 'cleared' ? (member?.display_name ?? input.contributor_name) : null,
 			paid_at: input.is_recurring && input.status === 'cleared' ? now : null,
 			visibility: safeVisibility,
+			entry_type: input.entry_type ?? 'expense',
+			interest_rate: input.entry_type === 'investment' ? (input.interest_rate ?? null) : null,
+			tenure_months: input.entry_type === 'investment' ? (input.tenure_months ?? null) : null,
+			compounding: input.entry_type === 'investment' ? (input.compounding ?? 'quarterly') : null,
+			expected_return: input.entry_type === 'investment' ? (input.expected_return ?? null) : null,
 			notes: input.notes,
 			tags: input.tags,
 			idempotency_key: idempotencyKey,
@@ -806,7 +887,7 @@ class WorkspaceStore {
 						.from('expenses')
 						.insert({
 							id: newExpense.id,
-							user_id: userId,
+							user_id: ownerUserId,
 							category_id: newExpense.category_id,
 							category_name: newExpense.category_name,
 							title: newExpense.title,
@@ -821,7 +902,15 @@ class WorkspaceStore {
 							is_recurring: newExpense.is_recurring,
 							recurring_frequency: newExpense.recurring_frequency,
 							due_day: newExpense.due_day,
+							last_paid_period: newExpense.last_paid_period,
+							paid_by_name: newExpense.paid_by_name,
+							paid_at: newExpense.paid_at,
 							visibility: newExpense.visibility,
+							entry_type: newExpense.entry_type,
+							interest_rate: newExpense.interest_rate,
+							tenure_months: newExpense.tenure_months,
+							compounding: newExpense.compounding,
+							expected_return: newExpense.expected_return,
 							notes: newExpense.notes,
 							tags: newExpense.tags,
 							idempotency_key: idempotencyKey
@@ -831,7 +920,19 @@ class WorkspaceStore {
 				);
 				if (error) throw error;
 				if (data) {
-					this.expenses = this.expenses.map((e) => (e.id === newExpense.id ? { ...data, amount: Number(data.amount) } : e));
+					this.expenses = this.expenses.map((e) =>
+						e.id === newExpense.id
+							? {
+									...data,
+									amount: Number(data.amount),
+									entry_type: (data.entry_type as Expense['entry_type']) ?? 'expense',
+									interest_rate: data.interest_rate !== null && data.interest_rate !== undefined ? Number(data.interest_rate) : null,
+									tenure_months: data.tenure_months !== null && data.tenure_months !== undefined ? Number(data.tenure_months) : null,
+									compounding: (data.compounding as Expense['compounding']) ?? null,
+									expected_return: data.expected_return !== null && data.expected_return !== undefined ? Number(data.expected_return) : null
+								}
+							: e
+					);
 					await this.persistLocalVault();
 				}
 				this.syncState = 'synced';
@@ -905,6 +1006,11 @@ class WorkspaceStore {
 					: null
 				: null,
 			visibility: safeVisibility,
+			entry_type: input.entry_type ?? 'expense',
+			interest_rate: input.entry_type === 'investment' ? (input.interest_rate ?? null) : null,
+			tenure_months: input.entry_type === 'investment' ? (input.tenure_months ?? null) : null,
+			compounding: input.entry_type === 'investment' ? (input.compounding ?? 'quarterly') : null,
+			expected_return: input.entry_type === 'investment' ? (input.expected_return ?? null) : null,
 			notes: input.notes,
 			tags: input.tags,
 			version: current.version + 1,
@@ -936,6 +1042,11 @@ class WorkspaceStore {
 				paid_by_name: updated.paid_by_name,
 				paid_at: updated.paid_at,
 				visibility: updated.visibility,
+				entry_type: updated.entry_type,
+				interest_rate: updated.interest_rate,
+				tenure_months: updated.tenure_months,
+				compounding: updated.compounding,
+				expected_return: updated.expected_return,
 				notes: updated.notes,
 				tags: updated.tags
 			};
@@ -1289,6 +1400,74 @@ class WorkspaceStore {
 		return true;
 	}
 
+	async saveMonthlyIncome(input: MonthlyIncomeInput): Promise<boolean> {
+		if (!this.canUsePersonal || !this.profile) {
+			toastStore.error('Restricted', 'Personal salary tracking is available only to Admin and Home Members.');
+			return false;
+		}
+		const now = new Date().toISOString();
+		const existing = this.monthlyIncomes.find((row) => row.period === input.period);
+		const record: MonthlyIncome = {
+			id: existing?.id ?? generateUuid(),
+			user_id: this.profile.id,
+			period: input.period,
+			salary_amount: input.salary_amount,
+			other_income: input.other_income,
+			currency: input.currency,
+			notes: input.notes,
+			created_at: existing?.created_at ?? now,
+			updated_at: now
+		};
+
+		this.monthlyIncomes = [
+			record,
+			...this.monthlyIncomes.filter((row) => row.period !== input.period)
+		].sort((a, b) => b.period.localeCompare(a.period));
+
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			const { data, error } = await supabase!
+				.from('monthly_incomes')
+				.upsert(
+					{
+						user_id: this.profile.id,
+						period: input.period,
+						salary_amount: input.salary_amount,
+						other_income: input.other_income,
+						currency: input.currency,
+						notes: input.notes
+					},
+					{ onConflict: 'user_id,period' }
+				)
+				.select('*')
+				.single();
+			if (error) {
+				toastStore.error('Salary save failed', error.message);
+				return false;
+			}
+			if (data) {
+				const synced: MonthlyIncome = {
+					id: String(data.id),
+					user_id: String(data.user_id),
+					period: String(data.period),
+					salary_amount: Number(data.salary_amount),
+					other_income: Number(data.other_income),
+					currency: data.currency,
+					notes: String(data.notes ?? ''),
+					created_at: String(data.created_at),
+					updated_at: String(data.updated_at)
+				};
+				this.monthlyIncomes = [
+					synced,
+					...this.monthlyIncomes.filter((row) => row.period !== synced.period)
+				].sort((a, b) => b.period.localeCompare(a.period));
+			}
+		}
+
+		toastStore.success('Salary updated', `Private salary for ${input.period} saved (only visible to you).`);
+		return true;
+	}
+
 	// ---------------------------------------------------------------------------
 	// Backups (SHA-256 Verified)
 	// ---------------------------------------------------------------------------
@@ -1374,6 +1553,11 @@ class WorkspaceStore {
 					paid_by_name: item.paid_by_name ?? null,
 					paid_at: item.paid_at ?? null,
 					visibility: item.visibility ?? 'family',
+					entry_type: item.entry_type ?? 'expense',
+					interest_rate: item.interest_rate ?? null,
+					tenure_months: item.tenure_months ?? null,
+					compounding: item.compounding ?? null,
+					expected_return: item.expected_return ?? null,
 					idempotency_key: item.idempotency_key ?? null,
 					deleted_at: item.deleted_at ?? null,
 					user_id: this.profile?.id ?? item.user_id

@@ -2,6 +2,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte';
 	import {
 		CURRENCY_CODES,
+		COMPOUNDING_TYPES,
 		EXPENSE_STATUSES,
 		EXPENSE_VISIBILITIES,
 		PAYMENT_METHODS,
@@ -13,26 +14,30 @@
 		FREQUENCY_LABELS,
 		PAYMENT_METHOD_LABELS,
 		VISIBILITY_LABELS,
+		formatCurrency,
 		todayIsoDate
 	} from '$lib/utils/format';
+	import { COMPOUNDING_LABELS, calculateInvestmentReturn } from '$lib/utils/returns';
 	import { generateUuid } from '$lib/utils/security';
 	import type {
+		CompoundingType,
 		CurrencyCode,
+		EntryType,
 		ExpenseStatus,
 		ExpenseVisibility,
 		PaymentMethod,
 		RecurringFrequency
 	} from '$lib/types';
-	import { X, Save, Plus, Repeat } from 'lucide-svelte';
+	import { X, Save, Plus, Repeat, TrendingUp } from 'lucide-svelte';
 
 	const HOUSEHOLD_METHODS: PaymentMethod[] = ['credit_card', 'debit_card', 'cash', 'upi', 'bank_transfer', 'wallet', 'other'];
 
 	const QUICK_TEMPLATES = [
-		{ label: 'Home Rent', category: 'Home Rent & EMI', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'bank_transfer' as PaymentMethod },
-		{ label: 'EMI Bill', category: 'Home Rent & EMI', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'credit_card' as PaymentMethod },
-		{ label: 'School Fee', category: 'School & Education', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'debit_card' as PaymentMethod },
-		{ label: 'Electricity Bill', category: 'Electricity & Bills', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'upi' as PaymentMethod },
-		{ label: 'Groceries', category: 'Groceries & Food', recurring: false, frequency: 'weekly' as RecurringFrequency, method: 'cash' as PaymentMethod }
+		{ label: 'Home Rent', category: 'House Rent', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'upi' as PaymentMethod, entryType: 'expense' as EntryType, compounding: null as CompoundingType | null },
+		{ label: 'FD', category: 'FD', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'upi' as PaymentMethod, entryType: 'investment' as EntryType, compounding: 'quarterly' as CompoundingType },
+		{ label: 'Chit Fund', category: 'Chit Fund', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'upi' as PaymentMethod, entryType: 'investment' as EntryType, compounding: 'chit_dividend' as CompoundingType },
+		{ label: 'PG Rent', category: 'PG Rent', recurring: true, frequency: 'monthly' as RecurringFrequency, method: 'upi' as PaymentMethod, entryType: 'expense' as EntryType, compounding: null as CompoundingType | null },
+		{ label: 'Groceries', category: 'Groceries', recurring: false, frequency: 'weekly' as RecurringFrequency, method: 'cash' as PaymentMethod, entryType: 'expense' as EntryType, compounding: null as CompoundingType | null }
 	];
 
 	let title = $state('');
@@ -48,6 +53,11 @@
 	let recurringFrequency = $state<RecurringFrequency>('monthly');
 	let dueDay = $state('');
 	let visibility = $state<ExpenseVisibility>('family');
+	let entryType = $state<EntryType>('expense');
+	let compounding = $state<CompoundingType>('quarterly');
+	let interestRate = $state('');
+	let tenureMonths = $state('');
+	let expectedReturn = $state('');
 	let notes = $state('');
 	let tagsInput = $state('');
 	let idempotencyKey = $state(generateUuid());
@@ -57,7 +67,18 @@
 
 	const isEditing = $derived(Boolean(workspace.editingExpense));
 	const availableVisibilities = $derived<ExpenseVisibility[]>(
-		workspace.isAdmin ? [...EXPENSE_VISIBILITIES] : ['family', 'guest_summary']
+		workspace.isAdmin ? [...EXPENSE_VISIBILITIES] : ['family', 'guest_summary', 'personal']
+	);
+	const returnPreview = $derived(
+		entryType === 'investment' && Number(amount) > 0
+			? calculateInvestmentReturn({
+					amount: Number(amount),
+					compounding,
+					interestRate: interestRate === '' ? null : Number(interestRate),
+					tenureMonths: tenureMonths === '' ? null : Number(tenureMonths),
+					expectedReturn: expectedReturn === '' ? null : Number(expectedReturn)
+				})
+			: null
 	);
 
 	$effect(() => {
@@ -78,6 +99,11 @@
 				recurringFrequency = exp.recurring_frequency ?? 'monthly';
 				dueDay = exp.due_day ? String(exp.due_day) : '';
 				visibility = exp.visibility;
+				entryType = exp.entry_type ?? 'expense';
+				compounding = exp.compounding ?? 'quarterly';
+				interestRate = exp.interest_rate !== null && exp.interest_rate !== undefined ? String(exp.interest_rate) : '';
+				tenureMonths = exp.tenure_months !== null && exp.tenure_months !== undefined ? String(exp.tenure_months) : '';
+				expectedReturn = exp.expected_return !== null && exp.expected_return !== undefined ? String(exp.expected_return) : '';
 				notes = exp.notes;
 				tagsInput = exp.tags.join(', ');
 				idempotencyKey = exp.idempotency_key ?? generateUuid();
@@ -87,14 +113,19 @@
 				amount = '';
 				currency = workspace.currency;
 				expenseDate = todayIsoDate();
-				categoryName = workspace.categories[0]?.name ?? 'Groceries & Food';
+				categoryName = workspace.categories[0]?.name ?? 'Groceries';
 				contributorName = workspace.profile?.display_name || workspace.familyMembers[0]?.display_name || 'Self';
-				paymentMethod = 'debit_card';
+				paymentMethod = 'upi';
 				status = 'cleared';
 				isRecurring = false;
 				recurringFrequency = 'monthly';
 				dueDay = '';
-				visibility = 'family';
+				visibility = workspace.effectiveScope === 'personal' ? 'personal' : 'family';
+				entryType = 'expense';
+				compounding = 'quarterly';
+				interestRate = '';
+				tenureMonths = '';
+				expectedReturn = '';
 				notes = '';
 				tagsInput = '';
 				idempotencyKey = generateUuid();
@@ -109,6 +140,8 @@
 		isRecurring = tpl.recurring;
 		recurringFrequency = tpl.frequency;
 		paymentMethod = tpl.method;
+		entryType = tpl.entryType;
+		if (tpl.compounding) compounding = tpl.compounding;
 	}
 
 	async function handleSubmit(event: SubmitEvent) {
@@ -145,6 +178,11 @@
 			recurring_frequency: isRecurring ? recurringFrequency : null,
 			due_day: isRecurring ? dueDay : null,
 			visibility,
+			entry_type: entryType,
+			compounding: entryType === 'investment' ? compounding : null,
+			interest_rate: entryType === 'investment' ? interestRate : null,
+			tenure_months: entryType === 'investment' ? tenureMonths : null,
+			expected_return: entryType === 'investment' ? expectedReturn : null,
 			notes,
 			tags,
 			idempotency_key: idempotencyKey
@@ -362,6 +400,72 @@
 								<label for="exp-due" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Due day (1–31)</label>
 								<input id="exp-due" type="number" min="1" max="31" class="input-field py-1.5 text-xs tabular-nums" placeholder="e.g. 5" bind:value={dueDay} />
 							</div>
+						</div>
+					{/if}
+				</div>
+
+				<!-- Investment / Return Calculator (FD, Chit Fund, etc.) -->
+				<div class="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/70 p-3.5">
+					<label class="flex cursor-pointer items-center justify-between gap-3">
+						<span class="flex items-center gap-2 text-xs font-semibold text-[var(--fg)]">
+							<TrendingUp class="h-4 w-4 text-[var(--accent)]" />
+							Investment / Return Calculator (FD, Chit Fund, Interest, Turnover)
+						</span>
+						<input
+							type="checkbox"
+							class="h-4 w-4 accent-[var(--accent)]"
+							checked={entryType === 'investment'}
+							onchange={(e) => {
+								entryType = (e.currentTarget as HTMLInputElement).checked ? 'investment' : 'expense';
+							}}
+						/>
+					</label>
+
+					{#if entryType === 'investment'}
+						<div class="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+								<div class="sm:col-span-2">
+									<label for="exp-comp" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Calculation Method</label>
+									<select id="exp-comp" class="input-field py-1.5 text-xs" bind:value={compounding}>
+										{#each COMPOUNDING_TYPES as mode}
+											<option value={mode}>{COMPOUNDING_LABELS[mode]}</option>
+										{/each}
+									</select>
+								</div>
+								<div>
+									<label for="exp-rate" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Annual Interest / Return (%)</label>
+									<input id="exp-rate" type="number" step="0.01" min="0" max="100" class="input-field py-1.5 text-xs tabular-nums" placeholder="e.g. 7.5" bind:value={interestRate} />
+								</div>
+								<div>
+									<label for="exp-tenure" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Tenure (Months)</label>
+									<input id="exp-tenure" type="number" min="1" max="600" class="input-field py-1.5 text-xs tabular-nums" placeholder={compounding === 'chit_dividend' ? 'e.g. 20' : 'e.g. 12'} bind:value={tenureMonths} />
+								</div>
+								<div class="sm:col-span-2">
+									<label for="exp-override" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">
+										Expected Maturity / Payout Turnover (optional override)
+									</label>
+									<input id="exp-override" type="number" step="0.01" min="0" class="input-field py-1.5 text-xs tabular-nums" placeholder="Leave blank to auto-calculate" bind:value={expectedReturn} />
+								</div>
+							</div>
+
+							{#if returnPreview && returnPreview.configured}
+								<div class="grid grid-cols-3 gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-center text-[11px]">
+									<div>
+										<p class="text-[var(--fg-subtle)]">{returnPreview.isChit ? 'Total Pool' : 'Principal'}</p>
+										<p class="mt-0.5 font-semibold text-[var(--fg)] tabular-nums">{formatCurrency(returnPreview.totalContributed, currency)}</p>
+									</div>
+									<div>
+										<p class="text-[var(--fg-subtle)]">{returnPreview.isChit ? 'Dividend / Gain' : 'Est. Interest'}</p>
+										<p class="mt-0.5 font-semibold tabular-nums" style="color: {returnPreview.interestOrGain >= 0 ? 'var(--success)' : 'var(--danger)'};">
+											{returnPreview.interestOrGain >= 0 ? '+' : ''}{formatCurrency(returnPreview.interestOrGain, currency)}
+										</p>
+									</div>
+									<div>
+										<p class="text-[var(--fg-subtle)]">Turnover / Mat.</p>
+										<p class="mt-0.5 font-semibold text-[var(--fg)] tabular-nums">{formatCurrency(returnPreview.maturityTurnover, currency)}</p>
+									</div>
+								</div>
+							{/if}
 						</div>
 					{/if}
 				</div>

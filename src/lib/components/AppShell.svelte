@@ -19,7 +19,8 @@
 		Eye,
 		ExternalLink,
 		SlidersHorizontal,
-		FileSpreadsheet
+		FileSpreadsheet,
+		Lock
 	} from 'lucide-svelte';
 
 	interface Props {
@@ -219,7 +220,7 @@
 				</a>
 			</div>
 
-			<div class="hidden items-center gap-2 lg:flex">
+			<div class="hidden items-center gap-2.5 lg:flex">
 				<span
 					class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
 					style={workspace.isAdmin
@@ -233,6 +234,36 @@
 			</div>
 
 			<div class="flex items-center gap-2">
+				{#if workspace.canUsePersonal}
+					<div
+						class="inline-flex items-center rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 text-xs font-semibold"
+						role="group"
+						aria-label="Workspace scope"
+					>
+						<button
+							type="button"
+							class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition {workspace.effectiveScope === 'family'
+								? 'bg-[var(--surface)] text-[var(--fg)] shadow-xs'
+								: 'text-[var(--fg-subtle)] hover:text-[var(--fg)]'}"
+							onclick={() => workspace.setScope('family')}
+						>
+							<Users class="h-3.5 w-3.5" />
+							<span class="hidden sm:inline">Family</span>
+						</button>
+						<button
+							type="button"
+							class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition {workspace.effectiveScope === 'personal'
+								? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-xs'
+								: 'text-[var(--fg-subtle)] hover:text-[var(--fg)]'}"
+							title="Private personal expenses & salary (visible only to you)"
+							onclick={() => workspace.setScope('personal')}
+						>
+							<Lock class="h-3.5 w-3.5" />
+							<span class="hidden sm:inline">Personal</span>
+						</button>
+					</div>
+				{/if}
+
 				<button
 					type="button"
 					class="btn-ghost p-2"

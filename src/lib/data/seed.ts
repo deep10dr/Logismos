@@ -73,7 +73,18 @@ export function createSeedExpenses(userId = DEMO_USER_ID): Expense[] {
 	const curPeriod = `${curYear}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 	const now = new Date().toISOString();
 
-	const rawItems: Array<Omit<Expense, 'last_paid_period' | 'paid_by_name' | 'paid_at'> & { last_paid_period?: string | null; paid_by_name?: string | null; paid_at?: string | null }> = [
+	const rawItems: Array<
+		Omit<Expense, 'last_paid_period' | 'paid_by_name' | 'paid_at' | 'entry_type' | 'interest_rate' | 'tenure_months' | 'compounding' | 'expected_return'> & {
+			last_paid_period?: string | null;
+			paid_by_name?: string | null;
+			paid_at?: string | null;
+			entry_type?: Expense['entry_type'];
+			interest_rate?: number | null;
+			tenure_months?: number | null;
+			compounding?: Expense['compounding'];
+			expected_return?: number | null;
+		}
+	> = [
 		// Current Month (rich household mix: recurring, contributors, credit/debit/cash/UPI, visibility roles)
 		{ id: 'exp-01', user_id: userId, category_id: 'cat-rent', category_name: 'Home Rent & EMI', title: 'Monthly Home Rent', merchant: 'Greenwood Residency', amount: 18500, currency: 'INR', expense_date: daysAgo(1), payment_method: 'bank_transfer', status: 'cleared', contributor_id: 'fm-alex', contributor_name: 'Alex Rivera', is_recurring: true, recurring_frequency: 'monthly', due_day: 5, last_paid_period: curPeriod, paid_by_name: 'Alex Rivera', paid_at: isoDaysAgo(1), visibility: 'guest_summary', notes: 'Regular monthly rent', tags: ['fixed', 'home'], idempotency_key: null, version: 1, created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1), deleted_at: null },
 		{ id: 'exp-02', user_id: userId, category_id: 'cat-rent', category_name: 'Home Rent & EMI', title: 'Home Appliance EMI', merchant: 'HDFC Bank EMI', amount: 9800, currency: 'INR', expense_date: daysAgo(2), payment_method: 'credit_card', status: 'cleared', contributor_id: 'fm-alex', contributor_name: 'Alex Rivera', is_recurring: true, recurring_frequency: 'monthly', due_day: 10, last_paid_period: curPeriod, paid_by_name: 'Alex Rivera', paid_at: isoDaysAgo(2), visibility: 'admin_only', notes: 'Private finance installment', tags: ['emi', 'fixed'], idempotency_key: null, version: 1, created_at: isoDaysAgo(2), updated_at: isoDaysAgo(2), deleted_at: null },
@@ -106,7 +117,12 @@ export function createSeedExpenses(userId = DEMO_USER_ID): Expense[] {
 		...item,
 		last_paid_period: item.last_paid_period ?? null,
 		paid_by_name: item.paid_by_name ?? null,
-		paid_at: item.paid_at ?? null
+		paid_at: item.paid_at ?? null,
+		entry_type: item.entry_type ?? 'expense',
+		interest_rate: item.interest_rate ?? null,
+		tenure_months: item.tenure_months ?? null,
+		compounding: item.compounding ?? null,
+		expected_return: item.expected_return ?? null
 	}));
 }
 

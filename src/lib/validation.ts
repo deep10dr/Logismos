@@ -14,10 +14,13 @@ export const PAYMENT_METHODS = [
 export const EXPENSE_STATUSES = ['cleared', 'pending', 'reimbursable'] as const;
 export const THEME_PREFERENCES = ['light', 'dark', 'system'] as const;
 export const USER_ROLES = ['admin', 'member', 'guest'] as const;
-export const EXPENSE_VISIBILITIES = ['family', 'guest_summary', 'admin_only'] as const;
+export const EXPENSE_VISIBILITIES = ['family', 'guest_summary', 'admin_only', 'personal'] as const;
 export const RECURRING_FREQUENCIES = ['weekly', 'monthly', 'quarterly', 'yearly'] as const;
+export const ENTRY_TYPES = ['expense', 'investment'] as const;
+export const COMPOUNDING_TYPES = ['quarterly', 'monthly', 'yearly', 'simple', 'chit_dividend'] as const;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export const expenseInputSchema = z.object({
@@ -60,6 +63,20 @@ export const expenseInputSchema = z.object({
 		.transform((val) => (val === '' || val === null ? null : Number(val)))
 		.default(null),
 	visibility: z.enum(EXPENSE_VISIBILITIES).default('family'),
+	entry_type: z.enum(ENTRY_TYPES).default('expense'),
+	interest_rate: z
+		.union([z.coerce.number().finite().min(0).max(100), z.literal(''), z.null()])
+		.transform((val) => (val === '' || val === null ? null : Math.round(Number(val) * 1000) / 1000))
+		.default(null),
+	tenure_months: z
+		.union([z.coerce.number().int().min(1).max(600), z.literal(''), z.null()])
+		.transform((val) => (val === '' || val === null ? null : Number(val)))
+		.default(null),
+	compounding: z.enum(COMPOUNDING_TYPES).nullable().optional().default(null),
+	expected_return: z
+		.union([z.coerce.number().finite().min(0).max(999_999_999.99), z.literal(''), z.null()])
+		.transform((val) => (val === '' || val === null ? null : Math.round(Number(val) * 100) / 100))
+		.default(null),
 	notes: z.string().trim().max(1000, 'Notes must be 1000 characters or fewer').default(''),
 	tags: z
 		.array(z.string().trim().min(1).max(24))
@@ -86,6 +103,25 @@ export const familyMemberInputSchema = z.object({
 		.default(''),
 	role: z.enum(USER_ROLES).default('member'),
 	avatar_color: z.string().regex(HEX_COLOR_RE, 'Invalid hex color').default('#0f766e')
+});
+
+export const monthlyIncomeSchema = z.object({
+	period: z.string().regex(PERIOD_RE, 'Use YYYY-MM period format'),
+	salary_amount: z.coerce
+		.number({ error: 'Enter a valid salary amount' })
+		.finite()
+		.min(0, 'Salary cannot be negative')
+		.max(99_999_999.99)
+		.transform((val) => Math.round(val * 100) / 100),
+	other_income: z.coerce
+		.number()
+		.finite()
+		.min(0, 'Other income cannot be negative')
+		.max(99_999_999.99)
+		.default(0)
+		.transform((val) => Math.round(val * 100) / 100),
+	currency: z.enum(CURRENCY_CODES).default('INR'),
+	notes: z.string().trim().max(500).default('')
 });
 
 export const profileUpdateSchema = z.object({
@@ -159,6 +195,11 @@ export const backupSnapshotSchema = z.object({
 			paid_by_name: z.string().max(80).nullable().optional().default(null),
 			paid_at: z.string().nullable().optional().default(null),
 			visibility: z.enum(EXPENSE_VISIBILITIES).optional().default('family'),
+			entry_type: z.enum(ENTRY_TYPES).optional().default('expense'),
+			interest_rate: z.number().min(0).max(100).nullable().optional().default(null),
+			tenure_months: z.number().int().min(1).max(600).nullable().optional().default(null),
+			compounding: z.enum(COMPOUNDING_TYPES).nullable().optional().default(null),
+			expected_return: z.number().min(0).max(999_999_999.99).nullable().optional().default(null),
 			notes: z.string().max(1000).default(''),
 			tags: z.array(z.string()).default([]),
 			idempotency_key: z.string().nullable().optional().default(null),
@@ -174,6 +215,7 @@ export const backupSnapshotSchema = z.object({
 export type ExpenseInput = z.infer<typeof expenseInputSchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type FamilyMemberInput = z.infer<typeof familyMemberInputSchema>;
+export type MonthlyIncomeInput = z.infer<typeof monthlyIncomeSchema>;
 export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;
 
 export function getPasswordStrength(password: string): {
