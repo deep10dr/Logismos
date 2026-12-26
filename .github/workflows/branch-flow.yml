@@ -1,0 +1,55 @@
+name: Branch Flow & CI
+
+on:
+  pull_request:
+    branches: [dev, test, main]
+  push:
+    branches: [dev, test, main]
+
+permissions:
+  contents: read
+
+jobs:
+  enforce-branch-flow:
+    name: Enforce branch flow (dev -> test -> main)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate source and target branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          echo "PR: ${HEAD_REF} -> ${BASE_REF}"
+          if [ "${BASE_REF}" = "main" ] && [ "${HEAD_REF}" != "test" ]; then
+            echo "::error::Only pull requests from 'test' can merge into 'main'. Required flow: dev -> test -> main."
+            exit 1
+          fi
+          if [ "${BASE_REF}" = "test" ] && [ "${HEAD_REF}" != "dev" ]; then
+            echo "::error::Only pull requests from 'dev' can merge into 'test'. Required flow: dev -> test -> main."
+            exit 1
+          fi
+          echo "Branch flow check passed."
+
+  ci:
+    name: Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests
+        run: pnpm run test
+
+      - name: Build production bundle
+        run: pnpm run build

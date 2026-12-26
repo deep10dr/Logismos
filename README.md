@@ -48,7 +48,7 @@ erDiagram
 | **`public.expense_audit_log`** | `id` (`bigint`) | `user_id → auth.users(id)` `ON DELETE CASCADE` | Append-only immutable audit log written exclusively by the `trg_expenses_audit` (`SECURITY DEFINER`) trigger on every `INSERT`, `UPDATE`, `SOFT_DELETE`, `RESTORE`, and `HARD_DELETE`. No client `INSERT`/`UPDATE`/`DELETE` policies exist. |
 
 ### Key Postgres Helper Functions & Triggers
-- **`public.get_member_role(p_owner_id uuid)`**: Determines a signed-in user's role (`admin`, `member`, `guest`, or `null`) by checking if they are `owner_user_id` (`admin`) or matching a row in `family_members` via `member_user_id = auth.uid()` OR `lower(email) = lower(auth.jwt() ->> 'email')`.
+- **`private.get_member_role(p_owner_id uuid)`**: Lives in the non-exposed `private` schema and determines a signed-in user's role (`admin`, `member`, `guest`, or `null`) by checking if they are `owner_user_id` (`admin`) or matching a row in `family_members` via `member_user_id = auth.uid()` OR `lower(email) = lower(auth.jwt() ->> 'email')`.
 - **`trg_expenses_before_update`**: Automatically updates `updated_at`, increments `version` (for optimistic concurrency checks), and prevents reassigning `user_id`.
 - **`trg_expenses_audit`**: Writes before/after JSON snapshots to `expense_audit_log`.
 - **`get_expense_summary(p_start, p_end)`**: Server-side aggregated category/total summary RPC.
@@ -164,6 +164,39 @@ Enable **Point-in-Time Recovery (PITR)** / daily automated backups under **Datab
     ├── config.toml                     # Supabase local CLI config (enable_signup = false)
     ├── migrations/                     # 4 ordered SQL migrations (schema, RLS, RBAC, recurring paid)
     └── functions/                      # Deno Edge Functions (expenses, export-backup, health)
+```
+
+---
+
+## Branching & Release Flow (`dev → test → main`)
+
+All changes must flow strictly in order:
+
+```text
+feature/* (optional) → dev → test → main
+```
+
+- **`dev`**: Active development branch (commit work here or merge feature branches into `dev`).
+- **`test`**: Staging/verification branch — **only** pull requests from `dev` may merge into `test`.
+- **`main`**: Production branch — **only** pull requests from `test` may merge into `main`.
+
+This rule is enforced automatically by:
+1. **GitHub Actions** ([branch-flow.yml](.github/workflows/branch-flow.yml)), which validates the PR source/target branch and runs `pnpm run test` + `pnpm run build`.
+2. **GitHub Branch Protection Rules** on `main` and `test` (PR required, required status checks, no force-push, no deletion, direct pushes blocked).
+
+### Typical Promotion Commands
+```powershell
+# 1. Work on dev
+git checkout dev
+git add .
+git commit -m "feat: your change"
+git push origin dev
+
+# 2. Promote dev -> test
+gh pr create --base test --head dev --title "Promote dev to test"
+
+# 3. After checks pass, merge test -> main
+gh pr create --base main --head test --title "Release test to main"
 ```
 
 ---
