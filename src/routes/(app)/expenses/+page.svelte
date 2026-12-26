@@ -1,0 +1,333 @@
+<script lang="ts">
+	import { workspace } from '$lib/stores/workspace.svelte';
+	import { filterExpenses } from '$lib/utils/analytics';
+	import { PAYMENT_METHOD_LABELS, formatCurrency, formatDate, getInitials } from '$lib/utils/format';
+	import type { ExpenseFilters, PaymentMethod } from '$lib/types';
+	import CategoryIcon from '$lib/components/CategoryIcon.svelte';
+	import {
+		Search,
+		Download,
+		Pencil,
+		Trash2,
+		RotateCcw,
+		SlidersHorizontal,
+		Eye,
+		Repeat,
+		Lock,
+		CheckCircle2,
+		Clock,
+		ExternalLink
+	} from 'lucide-svelte';
+
+	const FILTER_METHODS: PaymentMethod[] = ['credit_card', 'debit_card', 'cash', 'upi', 'bank_transfer', 'wallet', 'other'];
+
+	let filters = $state<ExpenseFilters>({
+		search: '',
+		category: 'all',
+		contributor: 'all',
+		paymentMethod: 'all',
+		status: 'all',
+		recurring: 'all',
+		dateFrom: '',
+		dateTo: '',
+		sortBy: 'date_desc'
+	});
+
+	let showAdvanced = $state(false);
+
+	const filtered = $derived(filterExpenses(workspace.activeExpenses, filters));
+	const filteredTotal = $derived(filtered.reduce((sum, e) => sum + e.amount, 0));
+	const contributorOptions = $derived(
+		Array.from(new Set(workspace.activeExpenses.map((e) => e.contributor_name))).sort()
+	);
+	const hasActiveFilters = $derived(
+		Boolean(
+			filters.search ||
+				filters.category !== 'all' ||
+				filters.contributor !== 'all' ||
+				filters.paymentMethod !== 'all' ||
+				filters.status !== 'all' ||
+				filters.recurring !== 'all' ||
+				filters.dateFrom ||
+				filters.dateTo
+		)
+	);
+
+	function resetFilters() {
+		filters = {
+			search: '',
+			category: 'all',
+			contributor: 'all',
+			paymentMethod: 'all',
+			status: 'all',
+			recurring: 'all',
+			dateFrom: '',
+			dateTo: '',
+			sortBy: 'date_desc'
+		};
+	}
+
+	function getCategoryMeta(name: string) {
+		return workspace.categories.find((c) => c.name.toLowerCase() === name.toLowerCase());
+	}
+
+	function getMemberColor(name: string) {
+		return workspace.familyMembers.find((m) => m.display_name.toLowerCase() === name.toLowerCase())?.avatar_color ?? '#3f3f46';
+	}
+</script>
+
+<svelte:head>
+	<title>Expenses — Logismos</title>
+</svelte:head>
+
+<div class="animate-fade-in space-y-5">
+	<div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+		<div>
+			<h1 class="text-2xl font-semibold tracking-tight text-[var(--fg)]">Expenses</h1>
+			<p class="mt-0.5 text-sm text-[var(--fg-muted)]">
+				Filter by contributor, regular bills, payment method, or category.
+			</p>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			{#if workspace.canViewCustomTools}
+				<a
+					href="/history"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="btn-secondary"
+					title="Open customizable expense history in a new tab"
+				>
+					<ExternalLink class="h-4 w-4" />
+					Custom History
+				</a>
+			{/if}
+			<button type="button" class="btn-secondary" onclick={() => workspace.exportCsv(false)}>
+				<Download class="h-4 w-4" />
+				Export CSV
+			</button>
+		</div>
+	</div>
+
+	<!-- Filters -->
+	<div class="card space-y-3 p-4">
+		<div class="flex flex-col gap-2.5 md:flex-row md:items-center">
+			<div class="relative flex-1">
+				<Search class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--fg-subtle)]" />
+				<input
+					type="search"
+					class="input-field pl-10"
+					placeholder="Search title, vendor, or contributor…"
+					bind:value={filters.search}
+					aria-label="Search expenses"
+				/>
+			</div>
+
+			<div class="flex flex-wrap items-center gap-2">
+				<select class="input-field w-auto min-w-[130px]" bind:value={filters.contributor} aria-label="Filter by contributor">
+					<option value="all">All contributors</option>
+					{#each contributorOptions as person}
+						<option value={person}>{person}</option>
+					{/each}
+				</select>
+
+				<select class="input-field w-auto min-w-[125px]" bind:value={filters.recurring} aria-label="Filter by expense type">
+					<option value="all">All types</option>
+					<option value="recurring">Regular / Bills</option>
+					<option value="one_time">One-time</option>
+				</select>
+
+				<button type="button" class="btn-secondary" onclick={() => (showAdvanced = !showAdvanced)}>
+					<SlidersHorizontal class="h-4 w-4" />
+					More
+				</button>
+
+				{#if hasActiveFilters}
+					<button type="button" class="btn-ghost text-xs" onclick={resetFilters}>
+						<RotateCcw class="h-3.5 w-3.5" />
+						Reset
+					</button>
+				{/if}
+			</div>
+		</div>
+
+		{#if showAdvanced}
+			<div class="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-2 lg:grid-cols-5">
+				<div>
+					<label for="f-cat" class="mb-1 block text-xs text-[var(--fg-subtle)]">Category</label>
+					<select id="f-cat" class="input-field" bind:value={filters.category}>
+						<option value="all">All categories</option>
+						{#each workspace.categories as cat (cat.id)}
+							<option value={cat.name}>{cat.name}</option>
+						{/each}
+					</select>
+				</div>
+				<div>
+					<label for="f-method" class="mb-1 block text-xs text-[var(--fg-subtle)]">Payment method</label>
+					<select id="f-method" class="input-field" bind:value={filters.paymentMethod}>
+						<option value="all">All methods</option>
+						{#each FILTER_METHODS as m}
+							<option value={m}>{PAYMENT_METHOD_LABELS[m]}</option>
+						{/each}
+					</select>
+				</div>
+				<div>
+					<label for="f-sort" class="mb-1 block text-xs text-[var(--fg-subtle)]">Sort by</label>
+					<select id="f-sort" class="input-field" bind:value={filters.sortBy}>
+						<option value="date_desc">Newest first</option>
+						<option value="date_asc">Oldest first</option>
+						<option value="amount_desc">Highest amount</option>
+						<option value="amount_asc">Lowest amount</option>
+						<option value="title_asc">Title A–Z</option>
+					</select>
+				</div>
+				<div>
+					<label for="f-from" class="mb-1 block text-xs text-[var(--fg-subtle)]">From date</label>
+					<input id="f-from" type="date" class="input-field tabular-nums" bind:value={filters.dateFrom} />
+				</div>
+				<div>
+					<label for="f-to" class="mb-1 block text-xs text-[var(--fg-subtle)]">To date</label>
+					<input id="f-to" type="date" class="input-field tabular-nums" bind:value={filters.dateTo} />
+				</div>
+			</div>
+		{/if}
+	</div>
+
+	<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--fg-muted)]">
+		<span>Showing <strong class="font-semibold text-[var(--fg)]">{filtered.length}</strong> record{filtered.length === 1 ? '' : 's'}</span>
+		<span class="tabular-nums">Total: <strong class="font-semibold text-[var(--fg)]">{formatCurrency(filteredTotal, workspace.currency)}</strong></span>
+	</div>
+
+	<!-- Table -->
+	<div class="card overflow-hidden">
+		{#if filtered.length === 0}
+			<div class="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+				<p class="text-sm font-semibold text-[var(--fg)]">No expenses match your filters</p>
+				{#if hasActiveFilters}
+					<button type="button" class="btn-secondary" onclick={resetFilters}>Clear filters</button>
+				{/if}
+			</div>
+		{:else}
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm">
+					<thead class="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[11px] font-semibold tracking-wide text-[var(--fg-subtle)] uppercase">
+						<tr>
+							<th class="px-5 py-3">Expense</th>
+							<th class="hidden px-4 py-3 sm:table-cell">Category</th>
+							<th class="px-4 py-3">Contributor</th>
+							<th class="hidden px-4 py-3 lg:table-cell">Paid Via</th>
+							<th class="px-4 py-3">Updates</th>
+							<th class="hidden px-4 py-3 md:table-cell">Date</th>
+							<th class="px-4 py-3 text-right">Amount</th>
+							<th class="px-5 py-3 text-right">Actions</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-[var(--border)]">
+						{#each filtered as exp (exp.id)}
+							{@const cat = getCategoryMeta(exp.category_name)}
+							<tr class="transition hover:bg-[var(--surface-hover)]">
+								<td class="px-5 py-3.5">
+									<div class="flex items-center gap-3">
+										<CategoryIcon icon={cat?.icon ?? 'tag'} color={cat?.color ?? '#0f766e'} size="sm" />
+										<div class="min-w-0">
+											<button
+												type="button"
+												class="flex max-w-[200px] items-center gap-1.5 truncate text-left font-medium text-[var(--fg)] hover:text-[var(--accent)]"
+												onclick={() => (workspace.detailExpense = exp)}
+											>
+												<span class="truncate">{exp.title}</span>
+												{#if exp.is_recurring}
+													<span class="inline-flex shrink-0 items-center rounded bg-[var(--accent-soft)] px-1 py-0.5 text-[10px] font-semibold text-[var(--accent)]" title="Regular recurring bill">
+														<Repeat class="h-2.5 w-2.5" />
+													</span>
+												{/if}
+												{#if exp.visibility === 'admin_only'}
+													<Lock class="h-3 w-3 shrink-0 text-[var(--fg-subtle)]" />
+												{/if}
+											</button>
+											<p class="truncate text-xs text-[var(--fg-subtle)]">{exp.merchant || '—'}</p>
+										</div>
+									</div>
+								</td>
+								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] sm:table-cell">{exp.category_name}</td>
+								<td class="px-4 py-3.5">
+									<span class="inline-flex items-center gap-2 text-xs font-medium text-[var(--fg)]">
+										<span
+											class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+											style="background-color: {getMemberColor(exp.contributor_name)};"
+										>
+											{getInitials(exp.contributor_name)}
+										</span>
+										<span class="max-w-[110px] truncate">{exp.contributor_name}</span>
+									</span>
+								</td>
+								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] lg:table-cell">
+									{PAYMENT_METHOD_LABELS[exp.payment_method]}
+								</td>
+								<td class="px-4 py-3.5">
+									{#if exp.is_recurring}
+										{@const paid = workspace.isPaidThisPeriod(exp)}
+										{#if workspace.canEdit}
+											<button
+												type="button"
+												title={paid
+													? `Confirmed paid by ${exp.paid_by_name ?? 'Member'} — click to undo`
+													: 'Are you paid? Click to mark as Paid'}
+												class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition"
+												style={paid
+													? 'background: var(--success-soft); color: var(--success);'
+													: 'background: var(--warning-soft); color: var(--warning);'}
+												onclick={() => void workspace.toggleRecurringPaid(exp.id, !paid)}
+											>
+												{#if paid}
+													<CheckCircle2 class="h-3 w-3" />
+													Paid
+												{:else}
+													<Clock class="h-3 w-3" />
+													Paid?
+												{/if}
+											</button>
+										{:else}
+											<span
+												class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+												style={paid
+													? 'background: var(--success-soft); color: var(--success);'
+													: 'background: var(--warning-soft); color: var(--warning);'}
+											>
+												{paid ? 'Paid' : 'Pending'}
+											</span>
+										{/if}
+									{:else}
+										<span class="text-xs text-[var(--fg-subtle)]">—</span>
+									{/if}
+								</td>
+								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] tabular-nums md:table-cell">
+									{formatDate(exp.expense_date)}
+								</td>
+								<td class="px-4 py-3.5 text-right font-semibold text-[var(--fg)] tabular-nums">
+									{formatCurrency(exp.amount, exp.currency)}
+								</td>
+								<td class="px-5 py-3.5 text-right">
+									<div class="inline-flex items-center justify-end gap-1">
+										<button type="button" aria-label="View {exp.title}" class="rounded-lg p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--bg-subtle)] hover:text-[var(--fg)]" onclick={() => (workspace.detailExpense = exp)}>
+											<Eye class="h-3.5 w-3.5" />
+										</button>
+										{#if workspace.canEdit}
+											<button type="button" aria-label="Edit {exp.title}" class="rounded-lg p-1.5 text-[var(--fg-subtle)] transition hover:bg-[var(--info-soft)] hover:text-[var(--info)]" onclick={() => workspace.openEditModal(exp)}>
+												<Pencil class="h-3.5 w-3.5" />
+											</button>
+										{/if}
+										{#if workspace.canDelete}
+											<button type="button" aria-label="Delete {exp.title}" class="rounded-lg p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]" onclick={() => void workspace.softDeleteExpense(exp.id)}>
+												<Trash2 class="h-3.5 w-3.5" />
+											</button>
+										{/if}
+									</div>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</div>
+</div>

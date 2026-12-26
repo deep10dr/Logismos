@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" class="dark h-full antialiased">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#121212" />
+		<meta name="description" content="Logismos Expense Monitor — secure, redundant expense tracking built with SvelteKit and serverless Supabase." />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+			rel="stylesheet"
+		/>
+		<script nonce="%sveltekit.nonce%">
+			try {
+				const pref = localStorage.getItem('logismos_theme_v2') || 'dark';
+				const dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+				document.documentElement.classList.toggle('dark', dark);
+			} catch (_) {
+				document.documentElement.classList.add('dark');
+			}
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover" class="h-full bg-[var(--bg)] text-[var(--fg)] selection:bg-[#00d09c]/25 selection:text-[var(--fg)]">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

@@ -1,0 +1,15 @@
+import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
+
+declare global {
+	namespace App {
+		interface Locals {
+			supabase: SupabaseClient | null;
+			safeGetSession: () => Promise<{ session: Session | null; user: User | null }>;
+			isSupabaseConfigured: boolean;
+			user: User | null;
+			session: Session | null;
+		}
+	}
+}
+
+export {};

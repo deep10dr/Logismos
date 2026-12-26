@@ -1,0 +1,287 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+	--font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+	/* Groww Light Theme — Soft Neutral Gray + Signature Mint #00B386 & Indigo #5367FF */
+	--bg: #f4f5f7;
+	--bg-subtle: #eceef2;
+	--surface: #fcfcfd;
+	--surface-hover: #f5f7fa;
+	--surface-elevated: #ffffff;
+	--border: #e3e6ec;
+	--border-strong: #cfd4dd;
+
+	/* Groww's signature calm charcoal-slate ink (never harsh pure black) */
+	--fg: #44475b;
+	--fg-muted: #65687a;
+	--fg-subtle: #7c7e8c;
+
+	/* Groww Brand Accent — Mint Green #00B386 */
+	--accent: #00b386;
+	--accent-hover: #009972;
+	--accent-soft: #e5faf5;
+	--accent-border: #a3e9d6;
+	--accent-ink: #ffffff;
+
+	/* Groww Semantic Operation Colors */
+	--success: #009e76;
+	--success-soft: #e5faf5;
+	--warning: #b87d14;
+	--warning-soft: #fdf5e6;
+	--danger: #d55438;
+	--danger-soft: #fceee9;
+	--info: #5367ff;
+	--info-soft: #eef0ff;
+
+	--shadow-card: 0 1px 2px rgba(68, 71, 91, 0.05);
+	--shadow-pop: 0 16px 36px -12px rgba(68, 71, 91, 0.16), 0 4px 12px -4px rgba(68, 71, 91, 0.06);
+}
+
+.dark {
+	/* Groww Dark Theme — True Calm Charcoal #121212 + #00D09C Mint & #5367FF Blue */
+	--bg: #121212;
+	--bg-subtle: #242424;
+	--surface: #1b1b1b;
+	--surface-hover: #222222;
+	--surface-elevated: #202020;
+	--border: #2e2e2e;
+	--border-strong: #3d3d3d;
+
+	--fg: #e5e7eb;
+	--fg-muted: #a1a6ad;
+	--fg-subtle: #7c828a;
+
+	/* Groww Signature Dark Accent — #00D09C */
+	--accent: #00d09c;
+	--accent-hover: #04b488;
+	--accent-soft: rgba(0, 208, 156, 0.12);
+	--accent-border: rgba(0, 208, 156, 0.3);
+	--accent-ink: #0a1f19;
+
+	/* Groww Semantic Operation Colors (Dark) */
+	--success: #00d09c;
+	--success-soft: rgba(0, 208, 156, 0.12);
+	--warning: #e5a93c;
+	--warning-soft: rgba(229, 169, 60, 0.13);
+	--danger: #eb5b3c;
+	--danger-soft: rgba(235, 91, 60, 0.13);
+	--info: #7b8cff;
+	--info-soft: rgba(83, 103, 255, 0.14);
+
+	--shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+	--shadow-pop: 0 20px 44px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+@layer base {
+	html {
+		font-family: var(--font-sans);
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	body {
+		background-color: var(--bg);
+		color: var(--fg);
+	}
+
+	button,
+	[role='button'],
+	a {
+		cursor: pointer;
+	}
+}
+
+.tabular-nums {
+	font-variant-numeric: tabular-nums lining-nums;
+}
+
+.font-mono-num {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+	.card {
+		background-color: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 0.875rem;
+		box-shadow: var(--shadow-card);
+	}
+
+	.input-field {
+		width: 100%;
+		border-radius: 0.5rem;
+		border: 1px solid var(--border-strong);
+		background-color: var(--surface);
+		color: var(--fg);
+		padding: 0.55rem 0.8rem;
+		font-size: 0.875rem;
+		line-height: 1.4;
+		transition: border-color 140ms ease, box-shadow 140ms ease;
+	}
+
+	.input-field::placeholder {
+		color: var(--fg-subtle);
+	}
+
+	.input-field:focus {
+		outline: none;
+		border-color: var(--accent);
+		box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 24%, transparent);
+	}
+
+	.btn-primary {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		border-radius: 0.5rem;
+		background-color: var(--accent);
+		color: var(--accent-ink);
+		font-weight: 600;
+		font-size: 0.875rem;
+		padding: 0.525rem 0.95rem;
+		transition: background-color 140ms ease, transform 120ms ease;
+	}
+
+	.btn-primary:hover:not(:disabled) {
+		background-color: var(--accent-hover);
+	}
+
+	.btn-primary:active:not(:disabled) {
+		transform: scale(0.985);
+	}
+
+	.btn-primary:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	.btn-secondary {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		border-radius: 0.5rem;
+		border: 1px solid var(--border-strong);
+		background-color: var(--surface);
+		color: var(--fg);
+		font-weight: 500;
+		font-size: 0.875rem;
+		padding: 0.5rem 0.9rem;
+		transition: background-color 140ms ease, border-color 140ms ease;
+	}
+
+	.btn-secondary:hover:not(:disabled) {
+		background-color: var(--bg-subtle);
+	}
+
+	.btn-secondary:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	.btn-ghost {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4rem;
+		border-radius: 0.5rem;
+		color: var(--fg-muted);
+		font-size: 0.875rem;
+		font-weight: 500;
+		padding: 0.45rem 0.7rem;
+		transition: background-color 140ms ease, color 140ms ease;
+	}
+
+	.btn-ghost:hover:not(:disabled) {
+		background-color: var(--bg-subtle);
+		color: var(--fg);
+	}
+
+	.btn-danger {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		border-radius: 0.5rem;
+		background-color: var(--danger-soft);
+		border: 1px solid color-mix(in srgb, var(--danger) 32%, transparent);
+		color: var(--danger);
+		font-weight: 500;
+		font-size: 0.875rem;
+		padding: 0.5rem 0.9rem;
+		transition: background-color 140ms ease;
+	}
+
+	.btn-danger:hover:not(:disabled) {
+		background-color: color-mix(in srgb, var(--danger) 22%, transparent);
+	}
+}
+
+::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--border-strong);
+	border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--fg-subtle);
+}
+
+@keyframes fadeIn {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.animate-fade-in {
+	animation: fadeIn 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes scaleIn {
+	from {
+		opacity: 0;
+		transform: scale(0.97) translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1) translateY(0);
+	}
+}
+
+.animate-scale-in {
+	animation: scaleIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media print {
+	body {
+		background: #ffffff !important;
+		color: #111827 !important;
+	}
+	.no-print {
+		display: none !important;
+	}
+	.card {
+		box-shadow: none !important;
+		border-color: #d1d5db !important;
+		background: #ffffff !important;
+	}
+}
