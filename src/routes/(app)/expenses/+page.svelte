@@ -2,6 +2,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte';
 	import { filterExpenses } from '$lib/utils/analytics';
 	import { PAYMENT_METHOD_LABELS, formatCurrency, formatDate, getInitials } from '$lib/utils/format';
+	import { getExpenseReturnSummary } from '$lib/utils/returns';
 	import type { ExpenseFilters, PaymentMethod } from '$lib/types';
 	import CategoryIcon from '$lib/components/CategoryIcon.svelte';
 	import {
@@ -85,7 +86,11 @@
 		<div>
 			<h1 class="text-2xl font-semibold tracking-tight text-[var(--fg)]">Expenses</h1>
 			<p class="mt-0.5 text-sm text-[var(--fg-muted)]">
-				Filter by contributor, regular bills, payment method, or category.
+				{#if workspace.effectiveScope === 'personal'}
+					Private personal expenses — visible only to you.
+				{:else}
+					Filter by contributor, regular bills, payment method, or category.
+				{/if}
 			</p>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
@@ -216,7 +221,8 @@
 							<th class="px-4 py-3">Contributor</th>
 							<th class="hidden px-4 py-3 lg:table-cell">Paid Via</th>
 							<th class="px-4 py-3">Updates</th>
-							<th class="hidden px-4 py-3 md:table-cell">Date</th>
+							<th class="hidden px-4 py-3 md:table-cell">Return / Turnover</th>
+							<th class="hidden px-4 py-3 lg:table-cell">Date</th>
 							<th class="px-4 py-3 text-right">Amount</th>
 							<th class="px-5 py-3 text-right">Actions</th>
 						</tr>
@@ -240,7 +246,7 @@
 														<Repeat class="h-2.5 w-2.5" />
 													</span>
 												{/if}
-												{#if exp.visibility === 'admin_only'}
+												{#if exp.visibility === 'admin_only' || exp.visibility === 'personal'}
 													<Lock class="h-3 w-3 shrink-0 text-[var(--fg-subtle)]" />
 												{/if}
 											</button>
@@ -300,7 +306,35 @@
 										<span class="text-xs text-[var(--fg-subtle)]">—</span>
 									{/if}
 								</td>
-								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] tabular-nums md:table-cell">
+								<td class="hidden px-4 py-3.5 text-xs md:table-cell">
+									{#if exp.entry_type === 'investment'}
+										{@const ret = getExpenseReturnSummary(exp)}
+										{#if ret && ret.configured}
+											<div class="leading-tight tabular-nums">
+												<p class="font-semibold" style="color: {ret.interestOrGain >= 0 ? 'var(--success)' : 'var(--danger)'};">
+													{ret.interestOrGain >= 0 ? '+' : ''}{formatCurrency(ret.interestOrGain, exp.currency)}
+												</p>
+												<p class="text-[11px] text-[var(--fg-subtle)]">
+													Mat. {formatCurrency(ret.maturityTurnover, exp.currency)}
+												</p>
+											</div>
+										{:else if workspace.canEdit}
+											<button
+												type="button"
+												class="rounded-full px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-85"
+												style="background: var(--info-soft); color: var(--info);"
+												onclick={() => workspace.openEditModal(exp)}
+											>
+												Calc return →
+											</button>
+										{:else}
+											<span class="text-[var(--fg-subtle)]">Not set</span>
+										{/if}
+									{:else}
+										<span class="text-[var(--fg-subtle)]">—</span>
+									{/if}
+								</td>
+								<td class="hidden px-4 py-3.5 text-xs text-[var(--fg-muted)] tabular-nums lg:table-cell">
 									{formatDate(exp.expense_date)}
 								</td>
 								<td class="px-4 py-3.5 text-right font-semibold text-[var(--fg)] tabular-nums">

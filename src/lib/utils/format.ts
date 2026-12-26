@@ -43,7 +43,8 @@ export const ROLE_META: Record<UserRole, { label: string; short: string; descrip
 export const VISIBILITY_LABELS: Record<ExpenseVisibility, string> = {
 	family: 'Family (Admin & Members)',
 	guest_summary: 'Shared (All incl. Guest)',
-	admin_only: 'Admin Only (Private)'
+	admin_only: 'Admin Only (Private)',
+	personal: 'Personal (Only Me)'
 };
 
 export const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {

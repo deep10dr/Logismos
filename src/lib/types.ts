@@ -16,7 +16,13 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 
 export type UserRole = 'admin' | 'member' | 'guest';
 
-export type ExpenseVisibility = 'family' | 'admin_only' | 'guest_summary';
+export type ExpenseVisibility = 'family' | 'admin_only' | 'guest_summary' | 'personal';
+
+export type WorkspaceScope = 'family' | 'personal';
+
+export type EntryType = 'expense' | 'investment';
+
+export type CompoundingType = 'monthly' | 'quarterly' | 'yearly' | 'simple' | 'chit_dividend';
 
 export type RecurringFrequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
@@ -82,6 +88,11 @@ export interface Expense {
 	paid_by_name: string | null;
 	paid_at: string | null;
 	visibility: ExpenseVisibility;
+	entry_type: EntryType;
+	interest_rate: number | null;
+	tenure_months: number | null;
+	compounding: CompoundingType | null;
+	expected_return: number | null;
 	notes: string;
 	tags: string[];
 	idempotency_key: string | null;
@@ -124,6 +135,18 @@ export interface BackupSnapshot {
 	categories: Category[];
 	expenses: Expense[];
 	audit_log: AuditLogEntry[];
+}
+
+export interface MonthlyIncome {
+	id: string;
+	user_id: string;
+	period: string; // YYYY-MM
+	salary_amount: number;
+	other_income: number;
+	currency: CurrencyCode;
+	notes: string;
+	created_at: string;
+	updated_at: string;
 }
 
 export interface ExpenseFilters {
