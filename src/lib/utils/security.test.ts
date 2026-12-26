@@ -24,6 +24,8 @@ function makeExpense(overrides: Partial<Expense> = {}): Expense {
 		user_id: 'user-1',
 		category_id: 'cat-1',
 		category_name: 'Groceries & Food',
+		subcategory_id: null,
+		subcategory_name: null,
 		title: 'Vegetables',
 		merchant: 'FreshMart',
 		amount: 100,
@@ -291,5 +293,25 @@ describe('Investment Returns & Personal Salary Validation', () => {
 		expect(
 			monthlyIncomeSchema.safeParse({ period: '2026-13', salary_amount: 1000, currency: 'INR' }).success
 		).toBe(false);
+	});
+
+	it('filters expenses by subcategory and searches subcategory names', () => {
+		const list = [
+			makeExpense({ id: 's1', category_name: 'Utilities', subcategory_name: 'Electricity', title: 'Monthly Bill' }),
+			makeExpense({ id: 's2', category_name: 'Utilities', subcategory_name: 'Water', title: 'Tanker' })
+		];
+		const filtered = filterExpenses(list, {
+			search: 'electricity',
+			category: 'Utilities',
+			subcategory: 'Electricity',
+			contributor: 'all',
+			paymentMethod: 'all',
+			status: 'all',
+			recurring: 'all',
+			dateFrom: '',
+			dateTo: '',
+			sortBy: 'date_desc'
+		});
+		expect(filtered.map((e) => e.id)).toEqual(['s1']);
 	});
 });

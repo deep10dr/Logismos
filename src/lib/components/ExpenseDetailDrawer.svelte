@@ -39,7 +39,9 @@
 					<CategoryIcon icon={categoryMeta?.icon ?? 'tag'} color={categoryMeta?.color ?? '#0f766e'} />
 					<div class="min-w-0">
 						<h3 class="truncate text-sm font-semibold text-[var(--fg)]">{expense.title}</h3>
-						<p class="text-xs text-[var(--fg-subtle)]">{expense.category_name}</p>
+						<p class="text-xs text-[var(--fg-subtle)]">
+							{expense.category_name}{expense.subcategory_name ? ` › ${expense.subcategory_name}` : ''}
+						</p>
 					</div>
 				</div>
 				<button type="button" aria-label="Close" class="rounded-lg p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--bg-subtle)]" onclick={() => (workspace.detailExpense = null)}>

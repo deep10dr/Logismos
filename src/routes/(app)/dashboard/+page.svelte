@@ -482,7 +482,9 @@
 													<Lock class="h-3 w-3 text-[var(--fg-subtle)]" />
 												{/if}
 											</div>
-											<p class="truncate text-xs text-[var(--fg-subtle)]">{exp.category_name}</p>
+											<p class="truncate text-xs text-[var(--fg-subtle)]">
+												{exp.category_name}{exp.subcategory_name ? ` › ${exp.subcategory_name}` : ''}
+											</p>
 										</div>
 									</button>
 								</td>
