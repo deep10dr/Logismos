@@ -15,6 +15,8 @@
 		monthKeyFromDate,
 		todayIsoDate
 	} from '$lib/utils/format';
+	import { getExpenseReturnSummary } from '$lib/utils/returns';
+	import { monthlyIncomeSchema } from '$lib/validation';
 	import CategoryIcon from '$lib/components/CategoryIcon.svelte';
 	import FlexibleExpenseChart from '$lib/components/FlexibleExpenseChart.svelte';
 	import QuarterComparisonChart from '$lib/components/QuarterComparisonChart.svelte';
@@ -30,7 +32,8 @@
 		BarChart3,
 		Wallet,
 		CheckCircle2,
-		Clock
+		Clock,
+		Save
 	} from 'lucide-svelte';
 
 	const currentYear = new Date().getFullYear();
@@ -48,6 +51,76 @@
 			.filter((e) => e.recurring_frequency === 'monthly')
 			.reduce((sum, e) => sum + e.amount, 0)
 	);
+
+	// Private monthly salary editor (only shown in Personal mode to Admin & Home Members)
+	let salaryPeriod = $state(monthKeyFromDate(todayIsoDate()));
+	let salaryInput = $state('');
+	let otherIncomeInput = $state('');
+	let salaryNotesInput = $state('');
+	let savingSalary = $state(false);
+	let salaryError = $state('');
+
+	const activeIncome = $derived(workspace.getIncomeForPeriod(salaryPeriod));
+	const personalMonthSpend = $derived(
+		workspace.activeExpenses
+			.filter((e) => monthKeyFromDate(e.expense_date) === salaryPeriod)
+			.reduce((sum, e) => sum + e.amount, 0)
+	);
+	const totalIncome = $derived((activeIncome?.salary_amount ?? 0) + (activeIncome?.other_income ?? 0));
+	const personalRemaining = $derived(totalIncome - personalMonthSpend);
+	const savingsRate = $derived(totalIncome > 0 ? Math.round((personalRemaining / totalIncome) * 1000) / 10 : null);
+
+	$effect(() => {
+		const row = workspace.getIncomeForPeriod(salaryPeriod);
+		salaryInput = row ? String(row.salary_amount) : '';
+		otherIncomeInput = row && row.other_income > 0 ? String(row.other_income) : '';
+		salaryNotesInput = row?.notes ?? '';
+	});
+
+	async function handleSaveSalary(event: SubmitEvent) {
+		event.preventDefault();
+		salaryError = '';
+		const parsed = monthlyIncomeSchema.safeParse({
+			period: salaryPeriod,
+			salary_amount: salaryInput === '' ? 0 : salaryInput,
+			other_income: otherIncomeInput === '' ? 0 : otherIncomeInput,
+			currency: workspace.currency,
+			notes: salaryNotesInput
+		});
+		if (!parsed.success) {
+			salaryError = parsed.error.issues[0]?.message ?? 'Invalid salary values';
+			return;
+		}
+		savingSalary = true;
+		try {
+			await workspace.saveMonthlyIncome(parsed.data);
+		} finally {
+			savingSalary = false;
+		}
+	}
+
+	// Investments / Returns rollup (FD, Chit Fund, etc.)
+	const investmentStats = $derived.by(() => {
+		let count = 0;
+		let configuredCount = 0;
+		let principal = 0;
+		let interest = 0;
+		let maturity = 0;
+		for (const exp of workspace.activeExpenses) {
+			const s = getExpenseReturnSummary(exp);
+			if (!s) continue;
+			count += 1;
+			principal += s.totalContributed;
+			if (s.configured) {
+				configuredCount += 1;
+				interest += s.interestOrGain;
+				maturity += s.maturityTurnover;
+			} else {
+				maturity += s.totalContributed;
+			}
+		}
+		return { count, configuredCount, principal, interest, maturity };
+	});
 
 	const recentExpenses = $derived(
 		[...workspace.activeExpenses]
@@ -76,8 +149,10 @@
 				{getTimeGreeting()}, {(workspace.profile?.display_name ?? 'Member').split(' ')[0]}
 			</h1>
 			<p class="mt-0.5 text-sm text-[var(--fg-muted)]">
-				{#if workspace.isAdmin}
-					Full family & personal spending overview
+				{#if workspace.effectiveScope === 'personal'}
+					Private personal salary & expenses — visible only to you
+				{:else if workspace.isAdmin}
+					Full family spending overview
 				{:else if workspace.isMember}
 					Shared household expenses & monthly spending
 				{:else}
@@ -91,6 +166,111 @@
 			<ArrowRight class="h-3.5 w-3.5" />
 		</a>
 	</div>
+
+	<!-- Strictly Private Salary & Personal Balance Card (Personal Mode only — hidden for Guests) -->
+	{#if workspace.canUsePersonal && workspace.effectiveScope === 'personal'}
+		<div class="card p-5" style="border-color: color-mix(in srgb, var(--accent) 30%, transparent);">
+			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+				<div>
+					<h2 class="flex items-center gap-1.5 text-sm font-semibold text-[var(--fg)]">
+						<Lock class="h-4 w-4 text-[var(--accent)]" />
+						My Monthly Salary & Personal Balance
+					</h2>
+					<p class="mt-0.5 text-xs text-[var(--fg-subtle)]">
+						Private — only you can view or update this salary (even Admin cannot access it).
+					</p>
+				</div>
+				<input
+					type="month"
+					class="input-field w-auto py-1.5 text-xs tabular-nums"
+					aria-label="Salary month"
+					bind:value={salaryPeriod}
+				/>
+			</div>
+
+			<div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<div class="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-3.5">
+					<p class="text-[11px] text-[var(--fg-subtle)]">Total Income ({salaryPeriod})</p>
+					<p class="mt-1 text-xl font-semibold text-[var(--fg)] tabular-nums">{formatCurrency(totalIncome, workspace.currency)}</p>
+				</div>
+				<div class="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-3.5">
+					<p class="text-[11px] text-[var(--fg-subtle)]">Personal Spend ({salaryPeriod})</p>
+					<p class="mt-1 text-xl font-semibold text-[var(--fg)] tabular-nums">{formatCurrency(personalMonthSpend, workspace.currency)}</p>
+				</div>
+				<div class="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-3.5">
+					<p class="text-[11px] text-[var(--fg-subtle)]">Remaining Balance</p>
+					<p class="mt-1 text-xl font-semibold tabular-nums" style="color: {personalRemaining >= 0 ? 'var(--success)' : 'var(--danger)'};">
+						{formatCurrency(personalRemaining, workspace.currency)}
+					</p>
+					{#if savingsRate !== null}
+						<p class="mt-0.5 text-[11px] text-[var(--fg-subtle)]">{savingsRate}% saved</p>
+					{/if}
+				</div>
+			</div>
+
+			<form onsubmit={handleSaveSalary} class="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+				<div class="sm:col-span-3">
+					<label for="sal-amt" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Monthly Salary</label>
+					<input id="sal-amt" type="number" step="0.01" min="0" class="input-field py-2 text-xs tabular-nums" placeholder="e.g. 75000" bind:value={salaryInput} />
+				</div>
+				<div class="sm:col-span-3">
+					<label for="sal-other" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Other Income / Bonus</label>
+					<input id="sal-other" type="number" step="0.01" min="0" class="input-field py-2 text-xs tabular-nums" placeholder="0" bind:value={otherIncomeInput} />
+				</div>
+				<div class="sm:col-span-4">
+					<label for="sal-notes" class="mb-1 block text-[11px] font-medium text-[var(--fg-subtle)]">Notes</label>
+					<input id="sal-notes" type="text" class="input-field py-2 text-xs" placeholder="Optional note" bind:value={salaryNotesInput} maxlength="500" />
+				</div>
+				<div class="sm:col-span-2">
+					<button type="submit" class="btn-primary w-full justify-center py-2 text-xs" disabled={savingSalary}>
+						<Save class="h-3.5 w-3.5" />
+						{savingSalary ? 'Saving…' : 'Save'}
+					</button>
+				</div>
+			</form>
+			{#if salaryError}
+				<p class="mt-2 text-xs text-[var(--danger)]">{salaryError}</p>
+			{/if}
+		</div>
+	{/if}
+
+	<!-- Investment & Return Summary (FD, Chit Fund, etc.) -->
+	{#if investmentStats.count > 0}
+		<div class="card flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
+			<div class="flex items-center gap-2.5">
+				<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+					<TrendingUp class="h-4 w-4" />
+				</span>
+				<div>
+					<p class="text-xs font-semibold text-[var(--fg)]">
+						Investments & Returns ({investmentStats.count} item{investmentStats.count === 1 ? '' : 's'})
+					</p>
+					<p class="text-[11px] text-[var(--fg-subtle)]">
+						{#if investmentStats.configuredCount < investmentStats.count}
+							{investmentStats.count - investmentStats.configuredCount} item(s) waiting for rate / tenure in Expenses
+						{:else}
+							FD interest, chit fund dividends & maturity turnover
+						{/if}
+					</p>
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center gap-5 text-xs tabular-nums">
+				<div>
+					<span class="text-[var(--fg-subtle)]">Pool / Principal</span>
+					<p class="font-semibold text-[var(--fg)]">{formatCurrency(investmentStats.principal, workspace.currency)}</p>
+				</div>
+				<div>
+					<span class="text-[var(--fg-subtle)]">Est. Interest / Gain</span>
+					<p class="font-semibold" style="color: var(--success);">+{formatCurrency(investmentStats.interest, workspace.currency)}</p>
+				</div>
+				<div>
+					<span class="text-[var(--fg-subtle)]">Maturity Turnover</span>
+					<p class="font-semibold text-[var(--fg)]">{formatCurrency(investmentStats.maturity, workspace.currency)}</p>
+				</div>
+				<a href="/expenses" class="text-xs font-semibold text-[var(--accent)] hover:underline">Calculate →</a>
+			</div>
+		</div>
+	{/if}
 
 	<!-- Regular Bills Confirmation Prompt (Admin & Home Members) -->
 	{#if workspace.canEdit && workspace.unpaidRecurringExpenses.length > 0}

@@ -14,7 +14,8 @@ import {
 	filterExpenses
 } from './analytics';
 import { withRetry } from './resilience';
-import { expenseInputSchema, familyMemberInputSchema, signupSchema } from '$lib/validation';
+import { calculateInvestmentReturn } from './returns';
+import { expenseInputSchema, familyMemberInputSchema, monthlyIncomeSchema, signupSchema } from '$lib/validation';
 import type { Category, Expense, FamilyMember } from '$lib/types';
 
 function makeExpense(overrides: Partial<Expense> = {}): Expense {
@@ -39,6 +40,11 @@ function makeExpense(overrides: Partial<Expense> = {}): Expense {
 		paid_by_name: null,
 		paid_at: null,
 		visibility: 'family',
+		entry_type: 'expense',
+		interest_rate: null,
+		tenure_months: null,
+		compounding: null,
+		expected_return: null,
 		notes: '',
 		tags: ['groceries'],
 		idempotency_key: null,
@@ -241,5 +247,49 @@ describe('Analytics, Contributors & Quarter Comparisons', () => {
 		expect(totals[0].percentage).toBe(70);
 		expect(totals[1].name).toBe('Priya');
 		expect(totals[1].percentage).toBe(30);
+	});
+});
+
+describe('Investment Returns & Personal Salary Validation', () => {
+	it('calculates FD quarterly compound interest and maturity turnover', () => {
+		const res = calculateInvestmentReturn({
+			amount: 15000,
+			compounding: 'quarterly',
+			interestRate: 8,
+			tenureMonths: 12
+		});
+		expect(res.configured).toBe(true);
+		expect(res.totalContributed).toBe(15000);
+		expect(res.maturityTurnover).toBeCloseTo(16236.48, 2);
+		expect(res.interestOrGain).toBeCloseTo(1236.48, 2);
+	});
+
+	it('calculates Chit Fund total pool turnover and manual payout override', () => {
+		const res = calculateInvestmentReturn({
+			amount: 15000,
+			compounding: 'chit_dividend',
+			tenureMonths: 20,
+			expectedReturn: 325000
+		});
+		expect(res.configured).toBe(true);
+		expect(res.isChit).toBe(true);
+		expect(res.totalContributed).toBe(300000);
+		expect(res.maturityTurnover).toBe(325000);
+		expect(res.interestOrGain).toBe(25000);
+	});
+
+	it('returns unconfigured state when no rate, tenure, or override is provided', () => {
+		const res = calculateInvestmentReturn({ amount: 15000, compounding: 'quarterly' });
+		expect(res.configured).toBe(false);
+		expect(res.maturityTurnover).toBe(15000);
+	});
+
+	it('validates monthly income input', () => {
+		expect(
+			monthlyIncomeSchema.safeParse({ period: '2026-12', salary_amount: '75000', other_income: '5000', currency: 'INR' }).success
+		).toBe(true);
+		expect(
+			monthlyIncomeSchema.safeParse({ period: '2026-13', salary_amount: 1000, currency: 'INR' }).success
+		).toBe(false);
 	});
 });
