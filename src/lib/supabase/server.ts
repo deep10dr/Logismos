@@ -43,7 +43,7 @@ export function createServerSupabase(cookies: Cookies): SupabaseClient | null {
 					cookies.set(name, value, {
 						...options,
 						path: '/',
-						httpOnly: true,
+						httpOnly: false,
 						sameSite: 'lax',
 						secure: process.env.NODE_ENV === 'production'
 					});
