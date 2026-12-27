@@ -363,6 +363,11 @@ class WorkspaceStore {
 		if (this.mode === 'supabase') {
 			const supabase = getBrowserSupabase();
 			await supabase?.auth.signOut();
+			try {
+				await fetch('/auth/logout', { method: 'POST' });
+			} catch {
+				// Best-effort server cookie cleanup
+			}
 		}
 		if (browser) {
 			localStorage.removeItem(DEMO_AUTH_KEY);
@@ -416,6 +421,20 @@ class WorkspaceStore {
 						.limit(200)
 				])
 			);
+
+			// Never silently fall back to 'guest' when PostgREST rejects a request (e.g. 401 / 42501).
+			const coreError = profileRes.error ?? familyRes.error ?? expRes.error ?? catRes.error;
+			if (coreError) {
+				console.error('Supabase query failed:', {
+					profile: profileRes.error,
+					family: familyRes.error,
+					categories: catRes.error,
+					subcategories: subRes.error,
+					expenses: expRes.error,
+					incomes: incomeRes.error
+				});
+				throw new Error(coreError.message || 'Database rejected session token. Please sign out and sign in again.');
+			}
 
 			this.familyMembers = (familyRes.data ?? []) as FamilyMember[];
 
@@ -521,7 +540,8 @@ class WorkspaceStore {
 				await this.loadLocalVault(email);
 				toastStore.warning('Connection degraded', 'Showing your last verified local backup snapshot.');
 			} else {
-				toastStore.error('Connection error', 'Could not reach Supabase. Please check your connection and retry.');
+				const message = err instanceof Error ? err.message : 'Please sign out and sign in again.';
+				toastStore.error('Could not load account data', message);
 			}
 		} finally {
 			this.loading = false;
