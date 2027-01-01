@@ -126,6 +126,28 @@ export function formatFullMonthLabel(monthKey: string): string {
 	return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(date);
 }
 
+export function shiftMonthKey(monthKey: string, delta: number): string {
+	const [y, m] = monthKey.split('-').map(Number);
+	const date = new Date(y, (m || 1) - 1 + delta, 1);
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function daysInMonth(monthKey: string): number {
+	const [y, m] = monthKey.split('-').map(Number);
+	return new Date(y, m || 1, 0).getDate();
+}
+
+export function formatShortDayParts(isoDate: string): { dayNum: string; weekday: string; monthYear: string } {
+	const normalized = isoDate.length === 10 ? `${isoDate}T00:00:00` : isoDate;
+	const parsed = new Date(normalized);
+	if (Number.isNaN(parsed.getTime())) return { dayNum: '—', weekday: '', monthYear: isoDate };
+	return {
+		dayNum: String(parsed.getDate()).padStart(2, '0'),
+		weekday: new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(parsed),
+		monthYear: new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(parsed)
+	};
+}
+
 export function daysSince(isoString: string): number {
 	const parsed = new Date(isoString);
 	if (Number.isNaN(parsed.getTime())) return 0;
