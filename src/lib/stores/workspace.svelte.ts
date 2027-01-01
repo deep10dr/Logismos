@@ -131,18 +131,47 @@ class WorkspaceStore {
 					.sort((a, b) => (b.deleted_at ?? '').localeCompare(a.deleted_at ?? ''))
 	);
 
-	recurringExpenses = $derived(this.activeExpenses.filter((e) => e.is_recurring));
+	recurringSeriesKey(e: Expense): string {
+		return `${e.user_id}|${e.visibility}|${e.category_name.trim().toLowerCase()}|${e.title.trim().toLowerCase()}`;
+	}
+
+	// Deduplicated latest occurrence per recurring bill series (so monthly copies never double-count KPIs or prompts)
+	recurringExpenses = $derived.by(() => {
+		const map = new Map<string, Expense>();
+		const sorted = [...this.activeExpenses]
+			.filter((e) => e.is_recurring)
+			.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
+		for (const item of sorted) {
+			const key = this.recurringSeriesKey(item);
+			if (!map.has(key)) map.set(key, item);
+		}
+		return Array.from(map.values());
+	});
+
 	currentPeriod = $derived.by(() => {
 		const d = new Date();
 		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 	});
+
+	private paidSeriesThisPeriod = $derived.by(() => {
+		const paid = new Set<string>();
+		for (const e of this.activeExpenses) {
+			if (e.is_recurring && e.last_paid_period === this.currentPeriod) {
+				paid.add(this.recurringSeriesKey(e));
+			}
+		}
+		return paid;
+	});
+
 	unpaidRecurringExpenses = $derived(
-		this.recurringExpenses.filter((e) => e.last_paid_period !== this.currentPeriod)
+		this.recurringExpenses.filter((e) => !this.paidSeriesThisPeriod.has(this.recurringSeriesKey(e)))
 	);
 	currency = $derived(this.profile?.currency ?? 'INR');
 
 	isPaidThisPeriod(expense: Expense): boolean {
-		return Boolean(expense.last_paid_period && expense.last_paid_period === this.currentPeriod);
+		if (!expense.is_recurring) return false;
+		if (expense.last_paid_period === this.currentPeriod) return true;
+		return this.paidSeriesThisPeriod.has(this.recurringSeriesKey(expense));
 	}
 
 	async init(
@@ -1151,13 +1180,135 @@ class WorkspaceStore {
 
 		const now = new Date().toISOString();
 		const actorName = this.profile?.display_name ?? 'Member';
+		const seriesKey = this.recurringSeriesKey(target);
+		const targetMonth = target.expense_date.slice(0, 7);
+
+		// When marking a recurring bill from an earlier month as Paid for the current month,
+		// record a NEW entry in the current month so "This Month" KPI, charts, and Recent Expenses reflect it immediately
+		// while preserving the previous month's historical record intact.
+		if (markPaid && targetMonth < this.currentPeriod) {
+			const existingCur = this.expenses.find(
+				(e) =>
+					!e.deleted_at &&
+					e.is_recurring &&
+					this.recurringSeriesKey(e) === seriesKey &&
+					e.expense_date.slice(0, 7) === this.currentPeriod
+			);
+			if (existingCur) {
+				await this.toggleRecurringPaid(existingCur.id, true);
+				return;
+			}
+
+			const d = new Date();
+			const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+			const idempotencyKey = generateUuid();
+			const newId = generateUuid();
+			const clone: Expense = {
+				...target,
+				id: newId,
+				expense_date: todayIso,
+				status: 'cleared',
+				last_paid_period: this.currentPeriod,
+				paid_by_name: actorName,
+				paid_at: now,
+				idempotency_key: idempotencyKey,
+				version: 1,
+				created_at: now,
+				updated_at: now,
+				deleted_at: null
+			};
+
+			this.expenses = [clone, ...this.expenses];
+			this.appendAudit('CREATE', clone.id, null, {
+				title: clone.title,
+				amount: clone.amount,
+				expense_date: clone.expense_date,
+				last_paid_period: clone.last_paid_period,
+				paid_by_name: actorName
+			});
+			await this.persistLocalVault();
+
+			if (this.mode === 'supabase') {
+				const supabase = getBrowserSupabase();
+				if (navigator.onLine && supabase) {
+					const { data, error } = await supabase
+						.from('expenses')
+						.insert({
+							id: clone.id,
+							user_id: clone.user_id,
+							category_id: clone.category_id,
+							category_name: clone.category_name,
+							subcategory_id: clone.subcategory_id,
+							subcategory_name: clone.subcategory_name,
+							title: clone.title,
+							merchant: clone.merchant,
+							amount: clone.amount,
+							currency: clone.currency,
+							expense_date: clone.expense_date,
+							payment_method: clone.payment_method,
+							status: clone.status,
+							contributor_id: clone.contributor_id,
+							contributor_name: clone.contributor_name,
+							is_recurring: true,
+							recurring_frequency: clone.recurring_frequency ?? 'monthly',
+							due_day: clone.due_day,
+							last_paid_period: clone.last_paid_period,
+							paid_by_name: clone.paid_by_name,
+							paid_at: clone.paid_at,
+							visibility: clone.visibility,
+							entry_type: clone.entry_type,
+							interest_rate: clone.interest_rate,
+							tenure_months: clone.tenure_months,
+							compounding: clone.compounding,
+							expected_return: clone.expected_return,
+							notes: clone.notes,
+							tags: clone.tags,
+							idempotency_key: idempotencyKey
+						})
+						.select('*')
+						.single();
+					if (error) {
+						this.expenses = this.expenses.filter((e) => e.id !== clone.id);
+						toastStore.error('Failed to record payment', error.message);
+						return;
+					}
+					if (data) {
+						this.expenses = this.expenses.map((e) =>
+							e.id === clone.id ? { ...clone, ...data, amount: Number(data.amount) } : e
+						);
+						await this.persistLocalVault();
+					}
+				}
+			}
+
+			toastStore.success('Recorded for ' + this.currentPeriod, `"${clone.title}" added to this month and marked Paid.`, {
+				label: 'Undo',
+				handler: () => {
+					void this.softDeleteExpense(clone.id);
+				}
+			});
+			return;
+		}
+
+		// If unmarking Paid from an older row while a current-month entry exists, update that current-month entry instead
+		const rowToUpdate =
+			!markPaid && targetMonth < this.currentPeriod
+				? (this.expenses.find(
+						(e) =>
+							!e.deleted_at &&
+							e.is_recurring &&
+							this.recurringSeriesKey(e) === seriesKey &&
+							e.last_paid_period === this.currentPeriod
+					) ?? target)
+				: target;
+
 		const nextPeriod = markPaid ? this.currentPeriod : null;
 		const nextStatus = markPaid ? 'cleared' : 'pending';
 		const nextPaidBy = markPaid ? actorName : null;
 		const nextPaidAt = markPaid ? now : null;
 
 		this.expenses = this.expenses.map((e) =>
-			e.id === id
+			e.id === rowToUpdate.id
 				? {
 						...e,
 						status: nextStatus,
@@ -1172,9 +1323,9 @@ class WorkspaceStore {
 
 		this.appendAudit(
 			'UPDATE',
-			id,
-			{ title: target.title, last_paid_period: target.last_paid_period },
-			{ title: target.title, last_paid_period: nextPeriod, paid_by_name: nextPaidBy }
+			rowToUpdate.id,
+			{ title: rowToUpdate.title, last_paid_period: rowToUpdate.last_paid_period },
+			{ title: rowToUpdate.title, last_paid_period: nextPeriod, paid_by_name: nextPaidBy }
 		);
 		await this.persistLocalVault();
 
@@ -1189,19 +1340,19 @@ class WorkspaceStore {
 						paid_by_name: nextPaidBy,
 						paid_at: nextPaidAt
 					})
-					.eq('id', id);
+					.eq('id', rowToUpdate.id);
 			}
 		}
 
 		if (markPaid) {
-			toastStore.info('Marked as Paid', `"${target.title}" confirmed paid by ${actorName}.`, {
+			toastStore.info('Marked as Paid', `"${rowToUpdate.title}" confirmed paid by ${actorName}.`, {
 				label: 'Undo',
 				handler: () => {
-					void this.toggleRecurringPaid(id, false);
+					void this.toggleRecurringPaid(rowToUpdate.id, false);
 				}
 			});
 		} else {
-			toastStore.info('Marked as Unpaid', `"${target.title}" is back to awaiting confirmation.`);
+			toastStore.info('Marked as Unpaid', `"${rowToUpdate.title}" is back to awaiting confirmation.`);
 		}
 	}
 

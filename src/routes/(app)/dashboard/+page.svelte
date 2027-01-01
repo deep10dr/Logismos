@@ -99,14 +99,26 @@
 		}
 	}
 
-	// Investments / Returns rollup (FD, Chit Fund, etc.)
+	const investmentExpenses = $derived.by(() => {
+		const map = new Map<string, (typeof workspace.activeExpenses)[number]>();
+		const sorted = workspace.activeExpenses
+			.filter((e) => e.entry_type === 'investment')
+			.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
+		for (const exp of sorted) {
+			const key = exp.is_recurring ? workspace.recurringSeriesKey(exp) : exp.id;
+			if (!map.has(key)) map.set(key, exp);
+		}
+		return Array.from(map.values()).sort((a, b) => b.amount - a.amount);
+	});
+
+	// Investments / Returns rollup (FD, Chit Fund, etc.) — deduplicated by series so chit pools aren't double-counted
 	const investmentStats = $derived.by(() => {
 		let count = 0;
 		let configuredCount = 0;
 		let principal = 0;
 		let interest = 0;
 		let maturity = 0;
-		for (const exp of workspace.activeExpenses) {
+		for (const exp of investmentExpenses) {
 			const s = getExpenseReturnSummary(exp);
 			if (!s) continue;
 			count += 1;
@@ -123,12 +135,6 @@
 	});
 
 	let listTab = $state<'recent' | 'recurring' | 'investments'>('recent');
-
-	const investmentExpenses = $derived(
-		workspace.activeExpenses
-			.filter((e) => e.entry_type === 'investment')
-			.sort((a, b) => b.amount - a.amount)
-	);
 
 	const recentExpenses = $derived.by(() => {
 		if (listTab === 'recurring') {
