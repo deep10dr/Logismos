@@ -11,7 +11,7 @@
 	} from '$lib/utils/format';
 	import { COMPOUNDING_LABELS, getExpenseReturnSummary } from '$lib/utils/returns';
 	import CategoryIcon from './CategoryIcon.svelte';
-	import { X, Pencil, Trash2, RotateCcw, Repeat, Lock, Users, CheckCircle2, Clock, TrendingUp } from 'lucide-svelte';
+	import { X, Pencil, Trash2, RotateCcw, Repeat, Lock, Users, CheckCircle2, Clock, TrendingUp, ExternalLink } from 'lucide-svelte';
 
 	const expense = $derived(workspace.detailExpense);
 	const categoryMeta = $derived(
@@ -44,9 +44,20 @@
 						</p>
 					</div>
 				</div>
-				<button type="button" aria-label="Close" class="rounded-lg p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--bg-subtle)]" onclick={() => (workspace.detailExpense = null)}>
-					<X class="h-4.5 w-4.5" />
-				</button>
+				<div class="flex items-center gap-1">
+					<a
+						href="/expenses/{expense.id}"
+						class="rounded-lg p-1.5 text-[var(--fg-subtle)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--accent)]"
+						title="Open full expense page"
+						aria-label="Open full expense page"
+						onclick={() => (workspace.detailExpense = null)}
+					>
+						<ExternalLink class="h-4 w-4" />
+					</a>
+					<button type="button" aria-label="Close" class="rounded-lg p-1.5 text-[var(--fg-subtle)] hover:bg-[var(--bg-subtle)]" onclick={() => (workspace.detailExpense = null)}>
+						<X class="h-4.5 w-4.5" />
+					</button>
+				</div>
 			</div>
 
 			<div class="flex-1 space-y-5 overflow-y-auto px-5 py-5">

@@ -26,7 +26,7 @@
 				{prevYear}
 			</span>
 		</div>
-		<span class="text-[11px] text-[var(--fg-subtle)]">Quarterly Spend Comparison</span>
+		<span class="text-[11px] text-[var(--fg-subtle)]">Click a bar to open quarter</span>
 	</div>
 
 	<div class="grid grid-cols-4 gap-3 pt-4 sm:gap-5">
@@ -36,28 +36,34 @@
 			<div class="flex flex-col items-center">
 				<div class="flex h-40 w-full items-end justify-center gap-1.5 sm:gap-2">
 					<!-- Previous Year Bar -->
-					<div class="flex h-full w-6 flex-col items-center justify-end sm:w-8">
+					<a
+						href="/expenses?quarter={prevYear}-{q.quarter}"
+						class="group flex h-full w-6 flex-col items-center justify-end sm:w-8"
+						title="Open {q.quarter} {prevYear} expenses: {formatCurrency(q.previousYear, currency)}"
+					>
 						<span class="mb-1 text-[9px] text-[var(--fg-subtle)] tabular-nums">
 							{q.previousYear > 0 ? formatShortCurrency(q.previousYear, currency) : '—'}
 						</span>
 						<div
-							class="w-full rounded-t-md bg-[#d4d7e0] transition-all duration-300 dark:bg-[#363945]"
+							class="w-full rounded-t-md bg-[#d4d7e0] transition-all duration-300 group-hover:opacity-80 dark:bg-[#363945]"
 							style="height: {prevPct}%;"
-							title="{q.quarter} {prevYear}: {formatCurrency(q.previousYear, currency)}"
 						></div>
-					</div>
+					</a>
 
 					<!-- Current Year Bar -->
-					<div class="flex h-full w-6 flex-col items-center justify-end sm:w-8">
+					<a
+						href="/expenses?quarter={currentYear}-{q.quarter}"
+						class="group flex h-full w-6 flex-col items-center justify-end sm:w-8"
+						title="Open {q.quarter} {currentYear} expenses: {formatCurrency(q.currentYear, currency)}"
+					>
 						<span class="mb-1 text-[9px] font-semibold text-[var(--fg)] tabular-nums">
 							{q.currentYear > 0 ? formatShortCurrency(q.currentYear, currency) : '—'}
 						</span>
 						<div
-							class="w-full rounded-t-md bg-[var(--accent)] transition-all duration-300"
+							class="w-full rounded-t-md bg-[var(--accent)] transition-all duration-300 group-hover:opacity-85"
 							style="height: {curPct}%;"
-							title="{q.quarter} {currentYear}: {formatCurrency(q.currentYear, currency)}"
 						></div>
-					</div>
+					</a>
 				</div>
 
 				<div class="mt-2.5 flex flex-col items-center gap-0.5">

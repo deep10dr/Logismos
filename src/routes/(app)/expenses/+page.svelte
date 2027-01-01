@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { workspace } from '$lib/stores/workspace.svelte';
 	import { filterExpenses } from '$lib/utils/analytics';
 	import { PAYMENT_METHOD_LABELS, formatCurrency, formatDate, getInitials } from '$lib/utils/format';
@@ -36,8 +37,86 @@
 	});
 
 	let showAdvanced = $state(false);
+	let entryTypeFilter = $state<'all' | 'expense' | 'investment'>('all');
+	let appliedSearchKey = $state('');
 
-	const filtered = $derived(filterExpenses(workspace.activeExpenses, filters));
+	function monthRange(ym: string): { from: string; to: string } | null {
+		if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return null;
+		const [y, m] = ym.split('-').map(Number);
+		const lastDay = new Date(y, m, 0).getDate();
+		return { from: `${y}-${String(m).padStart(2, '0')}-01`, to: `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}` };
+	}
+
+	function quarterRange(yq: string): { from: string; to: string } | null {
+		const m = yq.match(/^(\d{4})-Q([1-4])$/);
+		if (!m) return null;
+		const y = Number(m[1]);
+		const q = Number(m[2]);
+		const startMonth = (q - 1) * 3 + 1;
+		const endMonth = startMonth + 2;
+		const lastDay = new Date(y, endMonth, 0).getDate();
+		return {
+			from: `${y}-${String(startMonth).padStart(2, '0')}-01`,
+			to: `${y}-${String(endMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+		};
+	}
+
+	$effect(() => {
+		const key = page.url.search;
+		if (key === appliedSearchKey) return;
+		appliedSearchKey = key;
+		const sp = page.url.searchParams;
+		if (!key) return;
+		// Start clean when drilling down from a chart link
+		filters.dateFrom = '';
+		filters.dateTo = '';
+		filters.category = 'all';
+		filters.subcategory = 'all';
+		filters.contributor = 'all';
+		filters.recurring = 'all';
+		entryTypeFilter = 'all';
+
+		const monthParam = sp.get('month');
+		const quarterParam = sp.get('quarter');
+		const catParam = sp.get('category');
+		const subParam = sp.get('subcategory');
+		const contribParam = sp.get('contributor');
+		const recParam = sp.get('recurring');
+		const etParam = sp.get('entryType');
+
+		if (monthParam) {
+			const r = monthRange(monthParam);
+			if (r) {
+				filters.dateFrom = r.from;
+				filters.dateTo = r.to;
+				showAdvanced = true;
+			}
+		} else if (quarterParam) {
+			const r = quarterRange(quarterParam);
+			if (r) {
+				filters.dateFrom = r.from;
+				filters.dateTo = r.to;
+				showAdvanced = true;
+			}
+		}
+		if (catParam) {
+			filters.category = catParam;
+			showAdvanced = true;
+		}
+		if (subParam) {
+			filters.subcategory = subParam;
+			showAdvanced = true;
+		}
+		if (contribParam) filters.contributor = contribParam;
+		if (recParam === 'recurring' || recParam === 'one_time') filters.recurring = recParam;
+		if (etParam === 'investment' || etParam === 'expense') entryTypeFilter = etParam;
+	});
+
+	const filtered = $derived(
+		filterExpenses(workspace.activeExpenses, filters).filter(
+			(e) => entryTypeFilter === 'all' || e.entry_type === entryTypeFilter
+		)
+	);
 	const filteredTotal = $derived(filtered.reduce((sum, e) => sum + e.amount, 0));
 	const contributorOptions = $derived(
 		Array.from(new Set(workspace.activeExpenses.map((e) => e.contributor_name))).sort()
@@ -60,12 +139,14 @@
 				filters.paymentMethod !== 'all' ||
 				filters.status !== 'all' ||
 				filters.recurring !== 'all' ||
+				entryTypeFilter !== 'all' ||
 				filters.dateFrom ||
 				filters.dateTo
 		)
 	);
 
 	function resetFilters() {
+		entryTypeFilter = 'all';
 		filters = {
 			search: '',
 			category: 'all',
@@ -151,6 +232,12 @@
 					<option value="all">All types</option>
 					<option value="recurring">Regular / Bills</option>
 					<option value="one_time">One-time</option>
+				</select>
+
+				<select class="input-field w-auto min-w-[125px]" bind:value={entryTypeFilter} aria-label="Filter by entry kind">
+					<option value="all">All entries</option>
+					<option value="expense">Expenses only</option>
+					<option value="investment">Investments (FD / Chit)</option>
 				</select>
 
 				<button type="button" class="btn-secondary" onclick={() => (showAdvanced = !showAdvanced)}>
@@ -256,10 +343,9 @@
 									<div class="flex items-center gap-3">
 										<CategoryIcon icon={cat?.icon ?? 'tag'} color={cat?.color ?? '#0f766e'} size="sm" />
 										<div class="min-w-0">
-											<button
-												type="button"
+											<a
+												href="/expenses/{exp.id}"
 												class="flex max-w-[200px] items-center gap-1.5 truncate text-left font-medium text-[var(--fg)] hover:text-[var(--accent)]"
-												onclick={() => (workspace.detailExpense = exp)}
 											>
 												<span class="truncate">{exp.title}</span>
 												{#if exp.is_recurring}
@@ -270,7 +356,7 @@
 												{#if exp.visibility === 'admin_only' || exp.visibility === 'personal'}
 													<Lock class="h-3 w-3 shrink-0 text-[var(--fg-subtle)]" />
 												{/if}
-											</button>
+											</a>
 											<p class="truncate text-xs text-[var(--fg-subtle)]">{exp.merchant || '—'}</p>
 										</div>
 									</div>
