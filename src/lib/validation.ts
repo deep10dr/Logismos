@@ -135,6 +135,28 @@ export const monthlyIncomeSchema = z.object({
 	notes: z.string().trim().max(500).default('')
 });
 
+export const dayMemoInputSchema = z.object({
+	memo_date: z
+		.string()
+		.regex(ISO_DATE_RE, 'Use YYYY-MM-DD date format')
+		.refine((val) => !Number.isNaN(Date.parse(`${val}T00:00:00Z`)), 'Invalid calendar date'),
+	visibility: z.enum(['family', 'personal']).default('family'),
+	note: z.string().trim().min(1, 'Memo cannot be empty').max(500, 'Max 500 characters')
+});
+
+export const budgetTargetInputSchema = z.object({
+	period: z.string().regex(PERIOD_RE, 'Use YYYY-MM period format'),
+	visibility: z.enum(['family', 'personal']).default('family'),
+	category_id: z.string().uuid().nullable().optional().default(null),
+	amount: z.coerce
+		.number({ error: 'Enter a valid budget amount' })
+		.finite('Amount must be finite')
+		.min(0, 'Budget cannot be negative')
+		.max(99_999_999.99)
+		.transform((val) => Math.round(val * 100) / 100),
+	notes: z.string().trim().max(240, 'Max 240 characters').default('')
+});
+
 export const profileUpdateSchema = z.object({
 	display_name: z.string().trim().min(1, 'Display name is required').max(80),
 	currency: z.enum(CURRENCY_CODES),
@@ -230,6 +252,8 @@ export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type SubcategoryInput = z.infer<typeof subcategoryInputSchema>;
 export type FamilyMemberInput = z.infer<typeof familyMemberInputSchema>;
 export type MonthlyIncomeInput = z.infer<typeof monthlyIncomeSchema>;
+export type DayMemoInput = z.infer<typeof dayMemoInputSchema>;
+export type BudgetTargetInput = z.infer<typeof budgetTargetInputSchema>;
 export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;
 
 export function getPasswordStrength(password: string): {

@@ -8,6 +8,7 @@
 	import {
 		LayoutDashboard,
 		Receipt,
+		Target,
 		BarChart3,
 		Users,
 		ShieldCheck,
@@ -39,6 +40,7 @@
 		}> = [
 			{ href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
 			{ href: '/expenses', label: 'Expenses', icon: Receipt, badge: workspace.activeExpenses.length },
+			{ href: '/budgets', label: 'Budgets', icon: Target },
 			{ href: '/analytics', label: 'Analytics', icon: BarChart3 }
 		];
 

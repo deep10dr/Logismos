@@ -2,10 +2,20 @@
 	import { page } from '$app/state';
 	import { workspace } from '$lib/stores/workspace.svelte';
 	import { filterExpenses } from '$lib/utils/analytics';
-	import { PAYMENT_METHOD_LABELS, formatCurrency, formatDate, getInitials } from '$lib/utils/format';
+	import {
+		PAYMENT_METHOD_LABELS,
+		formatCurrency,
+		formatDate,
+		formatFullMonthLabel,
+		getInitials,
+		monthKeyFromDate,
+		shiftMonthKey,
+		todayIsoDate
+	} from '$lib/utils/format';
 	import { getExpenseReturnSummary } from '$lib/utils/returns';
 	import type { ExpenseFilters, PaymentMethod } from '$lib/types';
 	import CategoryIcon from '$lib/components/CategoryIcon.svelte';
+	import MoneyManagerViews from '$lib/components/MoneyManagerViews.svelte';
 	import {
 		Search,
 		Download,
@@ -18,10 +28,24 @@
 		Lock,
 		CheckCircle2,
 		Clock,
-		ExternalLink
+		ExternalLink,
+		ChevronLeft,
+		ChevronRight,
+		CalendarDays,
+		List,
+		CalendarRange,
+		BarChart2,
+		Table2,
+		Target
 	} from 'lucide-svelte';
 
+	type LedgerView = 'daily' | 'calendar' | 'weekly' | 'monthly' | 'table';
+
 	const FILTER_METHODS: PaymentMethod[] = ['credit_card', 'debit_card', 'cash', 'upi', 'bank_transfer', 'wallet', 'other'];
+
+	let activeView = $state<LedgerView>('daily');
+	let selectedMonth = $state<string>(monthKeyFromDate(todayIsoDate()));
+	let selectedYear = $state<number>(new Date().getFullYear());
 
 	let filters = $state<ExpenseFilters>({
 		search: '',
@@ -83,8 +107,11 @@
 		const contribParam = sp.get('contributor');
 		const recParam = sp.get('recurring');
 		const etParam = sp.get('entryType');
+		const viewParam = sp.get('view') as LedgerView | null;
 
-		if (monthParam) {
+		if (monthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) {
+			selectedMonth = monthParam;
+			selectedYear = Number(monthParam.slice(0, 4));
 			const r = monthRange(monthParam);
 			if (r) {
 				filters.dateFrom = r.from;
@@ -110,7 +137,81 @@
 		if (contribParam) filters.contributor = contribParam;
 		if (recParam === 'recurring' || recParam === 'one_time') filters.recurring = recParam;
 		if (etParam === 'investment' || etParam === 'expense') entryTypeFilter = etParam;
+
+		if (viewParam && ['daily', 'calendar', 'weekly', 'monthly', 'table'].includes(viewParam)) {
+			activeView = viewParam;
+		} else if (quarterParam || catParam || subParam || contribParam || recParam || etParam) {
+			activeView = 'table';
+		} else if (monthParam) {
+			activeView = 'daily';
+		}
 	});
+
+	const monthStrip = $derived.by(() => {
+		const monthItems = workspace.activeExpenses.filter(
+			(e) => !e.deleted_at && monthKeyFromDate(e.expense_date) === selectedMonth
+		);
+		let expTotal = 0;
+		let invTotal = 0;
+		for (const item of monthItems) {
+			if (item.entry_type === 'investment') invTotal += item.amount;
+			else expTotal += item.amount;
+		}
+		const outflow = Math.round((expTotal + invTotal) * 100) / 100;
+
+		if (workspace.effectiveScope === 'personal') {
+			const incRow = workspace.monthlyIncomes.find((row) => row.period === selectedMonth);
+			const income = incRow ? Math.round((incRow.salary_amount + incRow.other_income) * 100) / 100 : null;
+			return {
+				mode: 'personal' as const,
+				primaryLabel: 'Income',
+				primaryValue: income,
+				outflow,
+				expTotal: Math.round(expTotal * 100) / 100,
+				invTotal: Math.round(invTotal * 100) / 100,
+				netLabel: 'Net Balance',
+				netValue: income !== null ? Math.round((income - outflow) * 100) / 100 : null
+			};
+		}
+
+		const overallTarget = workspace.scopedBudgetTargets.find(
+			(t) => t.period === selectedMonth && t.category_id === null
+		);
+		const catLimitSum = workspace.categories.reduce((sum, c) => sum + (c.monthly_limit ?? 0), 0);
+		const budget = overallTarget
+			? overallTarget.amount
+			: workspace.profile?.monthly_budget && workspace.profile.monthly_budget > 0
+				? workspace.profile.monthly_budget
+				: catLimitSum > 0
+					? catLimitSum
+					: null;
+		return {
+			mode: 'family' as const,
+			primaryLabel: 'Budget',
+			primaryValue: budget,
+			outflow,
+			expTotal: Math.round(expTotal * 100) / 100,
+			invTotal: Math.round(invTotal * 100) / 100,
+			netLabel: 'Remaining',
+			netValue: budget !== null ? Math.round((budget - outflow) * 100) / 100 : null
+		};
+	});
+
+	function stepPeriod(delta: number) {
+		if (activeView === 'monthly') {
+			selectedYear += delta;
+			selectedMonth = `${selectedYear}-${selectedMonth.slice(5, 7)}`;
+		} else {
+			selectedMonth = shiftMonthKey(selectedMonth, delta);
+			selectedYear = Number(selectedMonth.slice(0, 4));
+		}
+	}
+
+	function jumpToToday() {
+		const todayMonth = monthKeyFromDate(todayIsoDate());
+		selectedMonth = todayMonth;
+		selectedYear = Number(todayMonth.slice(0, 4));
+	}
 
 	const filtered = $derived(
 		filterExpenses(workspace.activeExpenses, filters).filter(
@@ -187,6 +288,10 @@
 			</p>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
+			<a href="/budgets" class="btn-secondary">
+				<Target class="h-4 w-4" />
+				Budgets
+			</a>
 			{#if workspace.canViewCustomTools}
 				<a
 					href="/history"
@@ -206,6 +311,129 @@
 		</div>
 	</div>
 
+	<!-- Money Manager Header: Period Stepper + Sub-View Tabs + Net Summary Strip -->
+	<div class="card overflow-hidden">
+		<div class="flex flex-col gap-3 border-b border-[var(--border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+			<div class="flex items-center gap-2">
+				<button
+					type="button"
+					class="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--fg-muted)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--fg)]"
+					aria-label="Previous {activeView === 'monthly' ? 'year' : 'month'}"
+					onclick={() => stepPeriod(-1)}
+				>
+					<ChevronLeft class="h-4 w-4" />
+				</button>
+				<span class="min-w-[140px] text-center text-sm font-semibold text-[var(--fg)]">
+					{activeView === 'monthly' ? selectedYear : formatFullMonthLabel(selectedMonth)}
+				</span>
+				<button
+					type="button"
+					class="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--fg-muted)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--fg)]"
+					aria-label="Next {activeView === 'monthly' ? 'year' : 'month'}"
+					onclick={() => stepPeriod(1)}
+				>
+					<ChevronRight class="h-4 w-4" />
+				</button>
+				<button
+					type="button"
+					class="rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)]"
+					onclick={jumpToToday}
+				>
+					Today
+				</button>
+			</div>
+
+			<div
+				class="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-1 text-xs font-semibold"
+				role="tablist"
+				aria-label="Money Manager views"
+			>
+				{#each [
+					{ id: 'daily', label: 'Daily', icon: List },
+					{ id: 'calendar', label: 'Calendar', icon: CalendarDays },
+					{ id: 'weekly', label: 'Weekly', icon: CalendarRange },
+					{ id: 'monthly', label: 'Monthly', icon: BarChart2 },
+					{ id: 'table', label: 'Table', icon: Table2 }
+				] as tab (tab.id)}
+					{@const Icon = tab.icon}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeView === tab.id}
+						class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition {activeView === tab.id
+							? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+							: 'text-[var(--fg-subtle)] hover:text-[var(--fg)]'}"
+						onclick={() => (activeView = tab.id as LedgerView)}
+					>
+						<Icon class="h-3.5 w-3.5" />
+						<span>{tab.label}</span>
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<!-- Net Summary Strip -->
+		<div class="grid grid-cols-3 divide-x divide-[var(--border)] bg-[var(--surface)] text-center">
+			<div class="px-3 py-3 sm:px-5">
+				<p class="text-[11px] font-medium text-[var(--fg-subtle)] uppercase">{monthStrip.primaryLabel}</p>
+				<p class="mt-0.5 text-sm font-bold text-[var(--info)] tabular-nums sm:text-base">
+					{#if monthStrip.primaryValue !== null}
+						{formatCurrency(monthStrip.primaryValue, workspace.currency)}
+					{:else}
+						<a href={monthStrip.mode === 'personal' ? '/profile' : '/budgets'} class="text-xs font-semibold text-[var(--accent)] hover:underline">
+							Set {monthStrip.mode === 'personal' ? 'salary' : 'budget'}
+						</a>
+					{/if}
+				</p>
+			</div>
+			<div class="px-3 py-3 sm:px-5">
+				<p class="text-[11px] font-medium text-[var(--fg-subtle)] uppercase">Outflow</p>
+				<p class="mt-0.5 text-sm font-bold tabular-nums sm:text-base" style="color: var(--danger);">
+					{formatCurrency(monthStrip.outflow, workspace.currency)}
+				</p>
+				{#if monthStrip.invTotal > 0}
+					<p class="text-[10px] text-[var(--fg-subtle)] tabular-nums">
+						incl. {formatCurrency(monthStrip.invTotal, workspace.currency)} inv
+					</p>
+				{/if}
+			</div>
+			<div class="px-3 py-3 sm:px-5">
+				<p class="text-[11px] font-medium text-[var(--fg-subtle)] uppercase">{monthStrip.netLabel}</p>
+				<p
+					class="mt-0.5 text-sm font-bold tabular-nums sm:text-base"
+					style={monthStrip.netValue === null
+						? 'color: var(--fg-subtle);'
+						: monthStrip.netValue >= 0
+							? 'color: var(--success);'
+							: 'color: var(--danger);'}
+				>
+					{#if monthStrip.netValue !== null}
+						{monthStrip.netValue >= 0 ? '+' : ''}{formatCurrency(monthStrip.netValue, workspace.currency)}
+					{:else}
+						—
+					{/if}
+				</p>
+			</div>
+		</div>
+	</div>
+
+	{#if activeView !== 'table'}
+		<MoneyManagerViews
+			view={activeView}
+			monthKey={selectedMonth}
+			{selectedYear}
+			expenses={workspace.activeExpenses}
+			onSelectMonth={(ym) => {
+				selectedMonth = ym;
+				selectedYear = Number(ym.slice(0, 4));
+			}}
+			onOpenDailyForMonth={(ym) => {
+				selectedMonth = ym;
+				selectedYear = Number(ym.slice(0, 4));
+				activeView = 'daily';
+			}}
+		/>
+	{:else}
 	<!-- Filters -->
 	<div class="card space-y-3 p-4">
 		<div class="flex flex-col gap-2.5 md:flex-row md:items-center">
@@ -476,4 +704,5 @@
 			</div>
 		{/if}
 	</div>
+	{/if}
 </div>
