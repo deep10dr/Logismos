@@ -122,10 +122,34 @@
 		return { count, configuredCount, principal, interest, maturity };
 	});
 
-	const recentExpenses = $derived(
-		[...workspace.activeExpenses]
+	let listTab = $state<'recent' | 'recurring' | 'investments'>('recent');
+
+	const investmentExpenses = $derived(
+		workspace.activeExpenses
+			.filter((e) => e.entry_type === 'investment')
+			.sort((a, b) => b.amount - a.amount)
+	);
+
+	const recentExpenses = $derived.by(() => {
+		if (listTab === 'recurring') {
+			return [...workspace.recurringExpenses].sort(
+				(a, b) => (a.due_day ?? 32) - (b.due_day ?? 32) || b.amount - a.amount
+			);
+		}
+		if (listTab === 'investments') {
+			return investmentExpenses;
+		}
+		return [...workspace.activeExpenses]
 			.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
-			.slice(0, 7)
+			.slice(0, 10);
+	});
+
+	const viewAllHref = $derived(
+		listTab === 'recurring'
+			? '/expenses?recurring=recurring'
+			: listTab === 'investments'
+				? '/expenses?entryType=investment'
+				: '/expenses'
 	);
 
 	function getCategoryMeta(name: string) {
@@ -267,7 +291,7 @@
 					<span class="text-[var(--fg-subtle)]">Maturity Turnover</span>
 					<p class="font-semibold text-[var(--fg)]">{formatCurrency(investmentStats.maturity, workspace.currency)}</p>
 				</div>
-				<a href="/expenses" class="text-xs font-semibold text-[var(--accent)] hover:underline">Calculate →</a>
+				<a href="/expenses?entryType=investment" class="text-xs font-semibold text-[var(--accent)] hover:underline">View / Calc →</a>
 			</div>
 		</div>
 	{/if}
@@ -434,12 +458,43 @@
 		</div>
 	</div>
 
-	<!-- Recent Expenses with Contributor Column -->
+	<!-- Recent Expenses with Recurring (FD, Chit Fund, Rent…) & Investments tabs -->
 	<div class="card overflow-hidden">
-		<div class="flex items-center justify-between border-b border-[var(--border)] px-5 py-4 sm:px-6">
-			<h2 class="text-sm font-semibold text-[var(--fg)]">Recent Expenses</h2>
-			<a href="/expenses" class="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline">
-				View all ({workspace.activeExpenses.length})
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-4 sm:px-6">
+			<div class="flex flex-wrap items-center gap-3">
+				<h2 class="text-sm font-semibold text-[var(--fg)]">Expenses</h2>
+				<div class="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 text-[11px] font-medium">
+					<button
+						type="button"
+						class="rounded-lg px-2.5 py-1 transition {listTab === 'recent'
+							? 'bg-[var(--surface)] text-[var(--fg)] shadow-xs'
+							: 'text-[var(--fg-subtle)] hover:text-[var(--fg)]'}"
+						onclick={() => (listTab = 'recent')}
+					>
+						Recent
+					</button>
+					<button
+						type="button"
+						class="rounded-lg px-2.5 py-1 transition {listTab === 'recurring'
+							? 'bg-[var(--surface)] text-[var(--fg)] shadow-xs'
+							: 'text-[var(--fg-subtle)] hover:text-[var(--fg)]'}"
+						onclick={() => (listTab = 'recurring')}
+					>
+						Recurring ({workspace.recurringExpenses.length})
+					</button>
+					<button
+						type="button"
+						class="rounded-lg px-2.5 py-1 transition {listTab === 'investments'
+							? 'bg-[var(--surface)] text-[var(--fg)] shadow-xs'
+							: 'text-[var(--fg-subtle)] hover:text-[var(--fg)]'}"
+						onclick={() => (listTab = 'investments')}
+					>
+						Investments ({investmentExpenses.length})
+					</button>
+				</div>
+			</div>
+			<a href={viewAllHref} class="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline">
+				View all ({listTab === 'recurring' ? workspace.recurringExpenses.length : listTab === 'investments' ? investmentExpenses.length : workspace.activeExpenses.length})
 				<ArrowRight class="h-3.5 w-3.5" />
 			</a>
 		</div>
@@ -468,7 +523,7 @@
 							{@const cat = getCategoryMeta(exp.category_name)}
 							<tr class="transition hover:bg-[var(--surface-hover)]">
 								<td class="px-5 py-3">
-									<button type="button" class="flex items-center gap-3 text-left" onclick={() => (workspace.detailExpense = exp)}>
+									<a href="/expenses/{exp.id}" class="flex items-center gap-3 text-left transition hover:text-[var(--accent)]">
 										<CategoryIcon icon={cat?.icon ?? 'tag'} color={cat?.color ?? '#0f766e'} size="sm" />
 										<div class="min-w-0">
 											<div class="flex items-center gap-1.5">
@@ -478,7 +533,7 @@
 														<Repeat class="h-2.5 w-2.5" />
 													</span>
 												{/if}
-												{#if exp.visibility === 'admin_only'}
+												{#if exp.visibility === 'admin_only' || exp.visibility === 'personal'}
 													<Lock class="h-3 w-3 text-[var(--fg-subtle)]" />
 												{/if}
 											</div>
@@ -486,7 +541,7 @@
 												{exp.category_name}{exp.subcategory_name ? ` › ${exp.subcategory_name}` : ''}
 											</p>
 										</div>
-									</button>
+									</a>
 								</td>
 								<td class="hidden px-4 py-3 md:table-cell">
 									<span class="inline-flex items-center gap-2 text-xs font-medium text-[var(--fg)]">

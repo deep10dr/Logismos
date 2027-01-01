@@ -2,6 +2,7 @@
 	import type { CategorySlice } from '$lib/utils/analytics';
 	import type { CurrencyCode } from '$lib/types';
 	import { formatCurrency } from '$lib/utils/format';
+	import { goto } from '$app/navigation';
 
 	interface Props {
 		slices: CategorySlice[];
@@ -10,6 +11,10 @@
 
 	let { slices, currency }: Props = $props();
 	let hoveredIndex = $state<number | null>(null);
+
+	function openCategory(name: string) {
+		void goto(`/expenses?category=${encodeURIComponent(name)}`);
+	}
 
 	const radius = 64;
 	const strokeWidth = 18;
@@ -63,8 +68,16 @@
 						opacity={hoveredIndex === null || hoveredIndex === i ? 1 : 0.35}
 						onmouseenter={() => (hoveredIndex = i)}
 						onmouseleave={() => (hoveredIndex = null)}
-						role="img"
-						aria-label="{arc.name}: {formatCurrency(arc.total, currency)} ({arc.percentage}%)"
+						onclick={() => openCategory(arc.name)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === ' ') {
+								e.preventDefault();
+								openCategory(arc.name);
+							}
+						}}
+						tabindex="0"
+						role="button"
+						aria-label="Open {arc.name} expenses: {formatCurrency(arc.total, currency)} ({arc.percentage}%)"
 					/>
 				{/each}
 			</svg>
@@ -92,6 +105,7 @@
 						class="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-subtle)]"
 						onmouseenter={() => (hoveredIndex = i)}
 						onmouseleave={() => (hoveredIndex = null)}
+						onclick={() => openCategory(arc.name)}
 					>
 						<div class="flex min-w-0 items-center gap-2.5">
 							<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {arc.color};"></span>

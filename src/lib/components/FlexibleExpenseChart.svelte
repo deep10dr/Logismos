@@ -2,6 +2,7 @@
 	import type { ChartViewType, CurrencyCode } from '$lib/types';
 	import type { CategorySlice, MonthlyPoint } from '$lib/utils/analytics';
 	import { formatCurrency, formatShortCurrency } from '$lib/utils/format';
+	import { goto } from '$app/navigation';
 	import CategoryDonutChart from './CategoryDonutChart.svelte';
 	import { BarChart3, TrendingUp, PieChart, AlignLeft } from 'lucide-svelte';
 
@@ -66,13 +67,13 @@
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div class="text-xs text-[var(--fg-subtle)]">
 			{#if chartType === 'bar'}
-				Monthly spending bars
+				Monthly spending bars · click a bar to view expenses
 			{:else if chartType === 'line'}
-				Smooth monthly spending trend
+				Smooth monthly trend · click a point to view expenses
 			{:else if chartType === 'donut'}
-				Category share breakdown
+				Category share · click a slice to filter
 			{:else}
-				Highest to lowest categories
+				Highest to lowest · click a category to filter
 			{/if}
 		</div>
 
@@ -124,21 +125,24 @@
 		<div class="flex h-60 items-end justify-around gap-2 pt-6 pb-6 sm:gap-4">
 			{#each monthlyPoints as point, i (point.monthKey)}
 				{@const pct = Math.max(point.total > 0 ? 4 : 1, (point.total / maxMonth) * 100)}
-				<div class="group relative flex h-full flex-1 flex-col items-center justify-end">
+				<a
+					href="/expenses?month={point.monthKey}"
+					class="group relative flex h-full flex-1 flex-col items-center justify-end rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+					title="Open {point.label} expenses: {formatCurrency(point.total, currency)} ({point.count} items)"
+				>
 					<span class="mb-1 text-[10px] font-semibold text-[var(--fg-muted)] tabular-nums">
 						{point.total > 0 ? formatShortCurrency(point.total, currency) : '0'}
 					</span>
 					<div class="flex w-full max-w-[46px] flex-1 items-end">
 						<div
 							class="w-full rounded-t-lg transition-all duration-300 {i === monthlyPoints.length - 1
-								? 'bg-[var(--accent)]'
+								? 'bg-[var(--accent)] group-hover:opacity-85'
 								: 'bg-[var(--accent)]/40 group-hover:bg-[var(--accent)]/80'}"
 							style="height: {pct}%;"
-							title="{point.label}: {formatCurrency(point.total, currency)} ({point.count} items)"
 						></div>
 					</div>
-					<span class="mt-2 text-xs font-medium text-[var(--fg-muted)]">{point.label}</span>
-				</div>
+					<span class="mt-2 text-xs font-medium text-[var(--fg-muted)] group-hover:text-[var(--accent)]">{point.label}</span>
+				</a>
 			{/each}
 		</div>
 	{:else if chartType === 'line'}
@@ -160,11 +164,19 @@
 				{/if}
 				{#each linePoints as pt, idx (pt.monthKey)}
 					<g
-						role="img"
-						aria-label="{pt.label}: {formatCurrency(pt.total, currency)}"
+						role="button"
+						tabindex="0"
+						aria-label="Open {pt.label} expenses: {formatCurrency(pt.total, currency)}"
 						onmouseenter={() => (hoveredIdx = idx)}
 						onmouseleave={() => (hoveredIdx = null)}
-						class="cursor-pointer"
+						onclick={() => void goto(`/expenses?month=${pt.monthKey}`)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === ' ') {
+								e.preventDefault();
+								void goto(`/expenses?month=${pt.monthKey}`);
+							}
+						}}
+						class="cursor-pointer focus:outline-none"
 					>
 						<circle cx={pt.x} cy={pt.y} r={hoveredIdx === idx ? 7 : 5} fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5" />
 						<text x={pt.x} y={Math.max(12, pt.y - 11)} text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="600">
@@ -180,9 +192,12 @@
 	{:else if chartType === 'donut'}
 		<CategoryDonutChart slices={categorySlices} {currency} />
 	{:else}
-		<div class="space-y-3 py-1">
+		<div class="space-y-2 py-1">
 			{#each categorySlices as slice (slice.name)}
-				<div>
+				<a
+					href="/expenses?category={encodeURIComponent(slice.name)}"
+					class="block rounded-lg px-2 py-1.5 transition hover:bg-[var(--bg-subtle)]"
+				>
 					<div class="mb-1 flex items-center justify-between text-xs">
 						<span class="flex items-center gap-2 font-medium text-[var(--fg)]">
 							<span class="h-2.5 w-2.5 rounded-full" style="background-color: {slice.color};"></span>
@@ -198,7 +213,7 @@
 							style="width: {Math.max(3, (slice.total / maxCat) * 100)}%; background-color: {slice.color};"
 						></div>
 					</div>
-				</div>
+				</a>
 			{/each}
 		</div>
 	{/if}
