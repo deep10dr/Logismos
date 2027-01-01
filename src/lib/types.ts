@@ -160,6 +160,28 @@ export interface MonthlyIncome {
 	updated_at: string;
 }
 
+export interface DayMemo {
+	id: string;
+	user_id: string;
+	memo_date: string; // YYYY-MM-DD
+	visibility: 'family' | 'personal';
+	note: string;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface BudgetTarget {
+	id: string;
+	user_id: string;
+	period: string; // YYYY-MM
+	visibility: 'family' | 'personal';
+	category_id: string | null; // null = overall monthly budget
+	amount: number;
+	notes: string;
+	created_at: string;
+	updated_at: string;
+}
+
 export interface ExpenseFilters {
 	search: string;
 	category: string; // 'all' or category_name

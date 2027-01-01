@@ -12,7 +12,9 @@ import type {
 	AuditAction,
 	AuditLogEntry,
 	BackupSnapshot,
+	BudgetTarget,
 	Category,
+	DayMemo,
 	Expense,
 	FamilyMember,
 	MonthlyIncome,
@@ -26,7 +28,9 @@ import type {
 } from '$lib/types';
 import {
 	backupSnapshotSchema,
+	type BudgetTargetInput,
 	type CategoryInput,
+	type DayMemoInput,
 	type ExpenseInput,
 	type FamilyMemberInput,
 	type MonthlyIncomeInput,
@@ -71,6 +75,8 @@ class WorkspaceStore {
 	subcategories = $state<Subcategory[]>([]);
 	expenses = $state<Expense[]>([]);
 	monthlyIncomes = $state<MonthlyIncome[]>([]);
+	dayMemos = $state<DayMemo[]>([]);
+	budgetTargets = $state<BudgetTarget[]>([]);
 	auditLog = $state<AuditLogEntry[]>([]);
 	offlineQueue = $state<QueuedMutation[]>([]);
 
@@ -106,6 +112,23 @@ class WorkspaceStore {
 	});
 
 	effectiveScope = $derived<WorkspaceScope>(this.canUsePersonal ? this.scope : 'family');
+	canEditBudgets = $derived(this.effectiveScope === 'personal' ? this.canUsePersonal : this.isAdmin);
+
+	scopedDayMemos = $derived(
+		this.dayMemos.filter((m) =>
+			this.effectiveScope === 'personal'
+				? m.visibility === 'personal' && m.user_id === this.profile?.id
+				: m.visibility === 'family'
+		)
+	);
+
+	scopedBudgetTargets = $derived(
+		this.budgetTargets.filter((t) =>
+			this.effectiveScope === 'personal'
+				? t.visibility === 'personal' && t.user_id === this.profile?.id
+				: t.visibility === 'family'
+		)
+	);
 
 	// Strict authorized table view for the signed-in role AND active Family/Personal switch
 	activeExpenses = $derived(
@@ -415,6 +438,8 @@ class WorkspaceStore {
 			this.subcategories = [];
 			this.expenses = [];
 			this.monthlyIncomes = [];
+			this.dayMemos = [];
+			this.budgetTargets = [];
 			this.auditLog = [];
 			this.offlineQueue = [];
 		}
@@ -430,7 +455,7 @@ class WorkspaceStore {
 		this.syncState = 'syncing';
 
 		try {
-			const [profileRes, familyRes, catRes, subRes, expRes, incomeRes, auditRes] = await withRetry(async () =>
+			const [profileRes, familyRes, catRes, subRes, expRes, incomeRes, memoRes, budgetRes, auditRes] = await withRetry(async () =>
 				Promise.all([
 					supabase.from('user_profiles').select('*').eq('id', userId).maybeSingle(),
 					supabase.from('family_members').select('*').order('created_at', { ascending: true }),
@@ -442,6 +467,8 @@ class WorkspaceStore {
 						.order('expense_date', { ascending: false })
 						.order('created_at', { ascending: false }),
 					supabase.from('monthly_incomes').select('*').order('period', { ascending: false }),
+					supabase.from('day_memos').select('*').order('memo_date', { ascending: false }),
+					supabase.from('budget_targets').select('*').order('period', { ascending: false }),
 					supabase
 						.from('expense_audit_log')
 						.select('*')
@@ -529,6 +556,34 @@ class WorkspaceStore {
 							created_at: String(row.created_at),
 							updated_at: String(row.updated_at)
 						}));
+
+			if (memoRes.error) {
+				console.warn('day_memos query warning:', memoRes.error.message);
+			}
+			this.dayMemos = ((memoRes.data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+				id: String(row.id),
+				user_id: String(row.user_id),
+				memo_date: String(row.memo_date),
+				visibility: row.visibility === 'personal' ? 'personal' : 'family',
+				note: String(row.note ?? ''),
+				created_at: String(row.created_at),
+				updated_at: String(row.updated_at)
+			}));
+
+			if (budgetRes.error) {
+				console.warn('budget_targets query warning:', budgetRes.error.message);
+			}
+			this.budgetTargets = ((budgetRes.data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+				id: String(row.id),
+				user_id: String(row.user_id),
+				period: String(row.period),
+				visibility: row.visibility === 'personal' ? 'personal' : 'family',
+				category_id: row.category_id ? String(row.category_id) : null,
+				amount: Number(row.amount ?? 0),
+				notes: String(row.notes ?? ''),
+				created_at: String(row.created_at),
+				updated_at: String(row.updated_at)
+			}));
 
 			this.expenses = (expRes.data ?? []).map((e) => ({
 				...e,
@@ -1723,6 +1778,241 @@ class WorkspaceStore {
 		}
 
 		toastStore.success('Salary updated', `Private salary for ${input.period} saved (only visible to you).`);
+		return true;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Money Manager: Daily Calendar Memos
+	// ---------------------------------------------------------------------------
+	async saveDayMemo(input: DayMemoInput): Promise<boolean> {
+		if (!this.canAdd || !this.profile) {
+			toastStore.warning('Read-only access', 'Guests cannot add daily memos.');
+			return false;
+		}
+		const now = new Date().toISOString();
+		const existing = this.dayMemos.find(
+			(m) =>
+				m.user_id === this.profile!.id &&
+				m.memo_date === input.memo_date &&
+				m.visibility === input.visibility
+		);
+		const record: DayMemo = {
+			id: existing?.id ?? generateUuid(),
+			user_id: this.profile.id,
+			memo_date: input.memo_date,
+			visibility: input.visibility,
+			note: input.note.trim(),
+			created_at: existing?.created_at ?? now,
+			updated_at: now
+		};
+
+		this.dayMemos = [
+			record,
+			...this.dayMemos.filter(
+				(m) =>
+					!(
+						m.user_id === record.user_id &&
+						m.memo_date === record.memo_date &&
+						m.visibility === record.visibility
+					)
+			)
+		].sort((a, b) => b.memo_date.localeCompare(a.memo_date));
+
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			if (supabase) {
+				const { data, error } = await supabase
+					.from('day_memos')
+					.upsert(
+						{
+							user_id: this.profile.id,
+							memo_date: record.memo_date,
+							visibility: record.visibility,
+							note: record.note
+						},
+						{ onConflict: 'user_id,memo_date,visibility' }
+					)
+					.select('*')
+					.single();
+				if (error) {
+					toastStore.error('Memo save failed', error.message);
+					return false;
+				}
+				if (data) {
+					const synced: DayMemo = {
+						id: String(data.id),
+						user_id: String(data.user_id),
+						memo_date: String(data.memo_date),
+						visibility: data.visibility === 'personal' ? 'personal' : 'family',
+						note: String(data.note ?? ''),
+						created_at: String(data.created_at),
+						updated_at: String(data.updated_at)
+					};
+					this.dayMemos = [
+						synced,
+						...this.dayMemos.filter(
+							(m) =>
+								!(
+									m.user_id === synced.user_id &&
+									m.memo_date === synced.memo_date &&
+									m.visibility === synced.visibility
+								)
+						)
+					].sort((a, b) => b.memo_date.localeCompare(a.memo_date));
+				}
+			}
+		}
+
+		toastStore.success('Daily memo saved', input.memo_date);
+		return true;
+	}
+
+	async deleteDayMemo(id: string): Promise<boolean> {
+		const target = this.dayMemos.find((m) => m.id === id);
+		if (!target || target.user_id !== this.profile?.id) {
+			toastStore.error('Cannot delete memo', 'You can only remove memos you wrote.');
+			return false;
+		}
+		this.dayMemos = this.dayMemos.filter((m) => m.id !== id);
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			if (supabase) {
+				const { error } = await supabase.from('day_memos').delete().eq('id', id);
+				if (error) {
+					this.dayMemos = [target, ...this.dayMemos].sort((a, b) => b.memo_date.localeCompare(a.memo_date));
+					toastStore.error('Memo delete failed', error.message);
+					return false;
+				}
+			}
+		}
+		toastStore.info('Memo removed');
+		return true;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Money Manager: Per-Month & Per-Scope Budget Targets
+	// ---------------------------------------------------------------------------
+	async saveBudgetTarget(input: BudgetTargetInput): Promise<boolean> {
+		if (!this.profile) return false;
+		if (input.visibility === 'family' && !this.isAdmin) {
+			toastStore.error('Admin only', 'Only the household Admin can modify shared family budgets.');
+			return false;
+		}
+		if (input.visibility === 'personal' && !this.canUsePersonal) {
+			toastStore.error('Restricted', 'Personal budgets are available only to Admin and Home Members.');
+			return false;
+		}
+
+		const now = new Date().toISOString();
+		const categoryId = input.category_id ?? null;
+		const existing = this.budgetTargets.find(
+			(t) =>
+				t.user_id === this.profile!.id &&
+				t.period === input.period &&
+				t.visibility === input.visibility &&
+				(t.category_id ?? null) === categoryId
+		);
+
+		const record: BudgetTarget = {
+			id: existing?.id ?? generateUuid(),
+			user_id: this.profile.id,
+			period: input.period,
+			visibility: input.visibility,
+			category_id: categoryId,
+			amount: input.amount,
+			notes: input.notes ?? '',
+			created_at: existing?.created_at ?? now,
+			updated_at: now
+		};
+
+		this.budgetTargets = [
+			record,
+			...this.budgetTargets.filter(
+				(t) =>
+					!(
+						t.user_id === record.user_id &&
+						t.period === record.period &&
+						t.visibility === record.visibility &&
+						(t.category_id ?? null) === categoryId
+					)
+			)
+		].sort((a, b) => b.period.localeCompare(a.period));
+
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			if (supabase) {
+				let res;
+				if (existing) {
+					res = await supabase
+						.from('budget_targets')
+						.update({ amount: record.amount, notes: record.notes })
+						.eq('id', existing.id)
+						.select('*')
+						.single();
+				} else {
+					res = await supabase
+						.from('budget_targets')
+						.insert({
+							user_id: this.profile.id,
+							period: record.period,
+							visibility: record.visibility,
+							category_id: categoryId,
+							amount: record.amount,
+							notes: record.notes
+						})
+						.select('*')
+						.single();
+				}
+				if (res.error) {
+					toastStore.error('Budget save failed', res.error.message);
+					return false;
+				}
+				if (res.data) {
+					const d = res.data;
+					const synced: BudgetTarget = {
+						id: String(d.id),
+						user_id: String(d.user_id),
+						period: String(d.period),
+						visibility: d.visibility === 'personal' ? 'personal' : 'family',
+						category_id: d.category_id ? String(d.category_id) : null,
+						amount: Number(d.amount ?? 0),
+						notes: String(d.notes ?? ''),
+						created_at: String(d.created_at),
+						updated_at: String(d.updated_at)
+					};
+					this.budgetTargets = [
+						synced,
+						...this.budgetTargets.filter((t) => t.id !== record.id && t.id !== synced.id)
+					].sort((a, b) => b.period.localeCompare(a.period));
+				}
+			}
+		}
+
+		toastStore.success('Budget saved', `Target updated for ${input.period}.`);
+		return true;
+	}
+
+	async deleteBudgetTarget(id: string): Promise<boolean> {
+		const target = this.budgetTargets.find((t) => t.id === id);
+		if (!target) return false;
+		if (target.visibility === 'family' && !this.isAdmin) {
+			toastStore.error('Admin only', 'Only the household Admin can remove shared family budgets.');
+			return false;
+		}
+		if (target.user_id !== this.profile?.id) return false;
+		this.budgetTargets = this.budgetTargets.filter((t) => t.id !== id);
+		if (this.mode === 'supabase') {
+			const supabase = getBrowserSupabase();
+			if (supabase) {
+				const { error } = await supabase.from('budget_targets').delete().eq('id', id);
+				if (error) {
+					this.budgetTargets = [target, ...this.budgetTargets].sort((a, b) => b.period.localeCompare(a.period));
+					toastStore.error('Budget delete failed', error.message);
+					return false;
+				}
+			}
+		}
+		toastStore.info('Budget override cleared');
 		return true;
 	}
 
